@@ -78,7 +78,8 @@ export async function notifyPenaltyCreated(penaltyId: string) {
 }
 
 /**
- * Erinnerung am Vortag: Wer zu einem Termin von morgen noch nicht zu- oder abgesagt hat, bekommt eine Push-Nachricht.
+ * Erinnerung am Vortag: Wer für einen Termin von morgen eingeplant ist (also nicht abgesagt hat), bekommt eine
+ * Push-Nachricht – Standard ist Zusage, so kann man rechtzeitig noch absagen.
  * Läuft einmal täglich am Abend (Vercel Cron, siehe vercel.json). Jeder Termin wird höchstens einmal erinnert
  * (`reminderSentAt`), auch wenn der Aufruf doppelt kommt. Ist die Frist schon abgelaufen, wird nicht mehr erinnert.
  */
@@ -106,7 +107,7 @@ export async function sendEventReminders(now = new Date()) {
     const deadline = rsvpDeadline(event);
     if (deadline && now >= deadline) continue;
 
-    // Aktive Mitglieder, die zusagen dürfen und noch keine Rückmeldung gegeben haben (passive werden nicht erinnert)
+    // Aktive Mitglieder, die zusagen dürfen und nicht abgesagt haben (passive werden nicht erinnert)
     const recipients = await db
       .selectDistinct({ id: users.id })
       .from(users)
@@ -120,7 +121,13 @@ export async function sendEventReminders(now = new Date()) {
             db
               .select({ one: sql`1` })
               .from(eventParticipations)
-              .where(and(eq(eventParticipations.eventId, event.id), eq(eventParticipations.userId, users.id))),
+              .where(
+                and(
+                  eq(eventParticipations.eventId, event.id),
+                  eq(eventParticipations.userId, users.id),
+                  eq(eventParticipations.status, "ABGESAGT"),
+                ),
+              ),
           ),
         ),
       );
@@ -128,7 +135,7 @@ export async function sendEventReminders(now = new Date()) {
 
     const parts = [`${formatWeekday(event.startsAt)}, ${formatTime(event.startsAt)} Uhr`];
     if (event.location) parts.push(event.location);
-    const body = `${parts.join(" · ")} – sagst du zu oder ab?${deadline ? ` Antwort bis ${formatDeadline(deadline)}.` : ""}`;
+    const body = `${parts.join(" · ")} – du bist dabei. Falls nicht, sag bitte ab${deadline ? ` (bis ${formatDeadline(deadline)})` : ""}.`;
     try {
       notified += await sendPushToUsers(
         recipients.map((r) => r.id),

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, lt, lte, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, max, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   eventParticipations,
@@ -294,29 +294,29 @@ async function assertRsvpOpen(actor: Actor, eventId: string) {
   }
 }
 
-export async function setParticipation(actor: Actor, eventId: string, status: RsvpStatus) {
+export const MAX_RSVP_NOTE_LENGTH = 200;
+
+function cleanNote(note: string | null | undefined): string | null {
+  const v = (note ?? "").trim();
+  if (v.length > MAX_RSVP_NOTE_LENGTH) throw new AppError(`Der Hinweis darf höchstens ${MAX_RSVP_NOTE_LENGTH} Zeichen lang sein.`);
+  return v === "" ? null : v;
+}
+
+export async function setParticipation(actor: Actor, eventId: string, status: RsvpStatus, note?: string | null) {
   assertCan(actor, "events:rsvp");
   await assertRsvpOpen(actor, eventId);
+  const cleaned = cleanNote(note);
   await db
     .insert(eventParticipations)
-    .values({ eventId, userId: actor.id, status })
+    .values({ eventId, userId: actor.id, status, note: cleaned })
     .onConflictDoUpdate({
       target: [eventParticipations.eventId, eventParticipations.userId],
-      set: { status, updatedAt: new Date() },
+      set: { status, note: cleaned, updatedAt: new Date() },
     });
 }
 
-export async function clearParticipation(actor: Actor, eventId: string) {
-  assertCan(actor, "events:rsvp");
-  await assertRsvpOpen(actor, eventId);
-  await db.delete(eventParticipations).where(and(eq(eventParticipations.eventId, eventId), eq(eventParticipations.userId, actor.id)));
-}
-
-/**
- * Admin trägt die Rückmeldung eines anderen Mitglieds ein – z. B. nach Fristende auf Zuruf.
- * status = null entfernt die Rückmeldung („noch keine Antwort“).
- */
-export async function setParticipationFor(actor: Actor, eventId: string, userId: string, status: RsvpStatus | null) {
+/** Admin trägt die Rückmeldung eines anderen Mitglieds ein – z. B. nach Fristende auf Zuruf. Ein Hinweis bleibt erhalten. */
+export async function setParticipationFor(actor: Actor, eventId: string, userId: string, status: RsvpStatus) {
   assertCan(actor, "events:manage");
   const event = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { id: true, status: true } });
   if (!event) throw new NotFoundError("Termin nicht gefunden.");
@@ -324,10 +324,6 @@ export async function setParticipationFor(actor: Actor, eventId: string, userId:
   const member = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, status: true } });
   if (!member || (member.status !== "AKTIV" && member.status !== "PASSIV")) throw new NotFoundError("Mitglied nicht gefunden.");
 
-  if (status === null) {
-    await db.delete(eventParticipations).where(and(eq(eventParticipations.eventId, eventId), eq(eventParticipations.userId, userId)));
-    return;
-  }
   await db
     .insert(eventParticipations)
     .values({ eventId, userId, status })
@@ -343,15 +339,15 @@ export interface ParticipantInfo {
   firstName: string;
   lastName: string;
   avatarImageId: string | null;
+  note: string | null;
 }
 
 export interface ParticipationOverview {
   zugesagt: ParticipantInfo[];
   abgesagt: ParticipantInfo[];
-  offen: ParticipantInfo[];
 }
 
-/** Zusagen/Absagen; „offen“ = aktive Mitglieder ohne Rückmeldung. */
+/** Zusagen/Absagen. Aktive Mitglieder ohne Rückmeldung gelten als zugesagt. */
 export async function getParticipationOverview(eventId: string): Promise<ParticipationOverview> {
   const members = await db
     .select({
@@ -367,21 +363,22 @@ export async function getParticipationOverview(eventId: string): Promise<Partici
     .where(inArray(users.status, ["AKTIV", "PASSIV"]))
     .orderBy(asc(profiles.firstName));
   const responses = await db.select().from(eventParticipations).where(eq(eventParticipations.eventId, eventId));
-  const byUser = new Map(responses.map((r) => [r.userId, r.status]));
+  const byUser = new Map(responses.map((r) => [r.userId, r]));
 
-  const result: ParticipationOverview = { zugesagt: [], abgesagt: [], offen: [] };
+  const result: ParticipationOverview = { zugesagt: [], abgesagt: [] };
   for (const m of members) {
+    const response = byUser.get(m.userId);
     const info: ParticipantInfo = {
       userId: m.userId,
       displayName: displayName(m),
       firstName: m.firstName,
       lastName: m.lastName,
       avatarImageId: m.avatarImageId,
+      note: response?.note ?? null,
     };
-    const status = byUser.get(m.userId);
+    const status = response?.status ?? (m.status === "AKTIV" ? "ZUGESAGT" : null);
     if (status === "ZUGESAGT") result.zugesagt.push(info);
     else if (status === "ABGESAGT") result.abgesagt.push(info);
-    else if (m.status === "AKTIV") result.offen.push(info);
   }
   return result;
 }
@@ -389,7 +386,6 @@ export async function getParticipationOverview(eventId: string): Promise<Partici
 export interface ParticipationCounts {
   zugesagt: number;
   abgesagt: number;
-  offen: number;
 }
 
 export async function getParticipationCounts(eventIds: string[]): Promise<Map<string, ParticipationCounts>> {
@@ -413,31 +409,62 @@ export async function getParticipationCounts(eventIds: string[]): Promise<Map<st
     const zugesagt = own.filter((r) => r.status === "ZUGESAGT").reduce((s, r) => s + Number(r.n), 0);
     const abgesagt = own.filter((r) => r.status === "ABGESAGT").reduce((s, r) => s + Number(r.n), 0);
     const answeredActive = own.filter((r) => r.userStatus === "AKTIV").reduce((s, r) => s + Number(r.n), 0);
-    result.set(id, { zugesagt, abgesagt, offen: Math.max(Number(active) - answeredActive, 0) });
+    // Aktive ohne Rückmeldung zählen als Zusage
+    result.set(id, { zugesagt: zugesagt + Math.max(Number(active) - answeredActive, 0), abgesagt });
   }
   return result;
 }
 
-export async function getMyParticipation(userId: string, eventIds: string[]) {
-  if (eventIds.length === 0) return new Map<string, RsvpStatus>();
-  const rows = await db
-    .select()
-    .from(eventParticipations)
-    .where(and(eq(eventParticipations.userId, userId), inArray(eventParticipations.eventId, eventIds)));
-  return new Map(rows.map((r) => [r.eventId, r.status]));
+export interface MyParticipation {
+  /** null = passives Mitglied ohne Rückmeldung */
+  status: RsvpStatus | null;
+  note: string | null;
+}
+
+/** Eigene Rückmeldungen; ohne Datensatz gilt ein aktives Mitglied als zugesagt. */
+export async function getMyParticipation(userId: string, eventIds: string[]): Promise<Map<string, MyParticipation>> {
+  const result = new Map<string, MyParticipation>();
+  if (eventIds.length === 0) return result;
+  const [me, rows] = await Promise.all([
+    db.query.users.findFirst({ where: eq(users.id, userId), columns: { status: true } }),
+    db
+      .select()
+      .from(eventParticipations)
+      .where(and(eq(eventParticipations.userId, userId), inArray(eventParticipations.eventId, eventIds))),
+  ]);
+  const byEvent = new Map(rows.map((r) => [r.eventId, r]));
+  const fallback: RsvpStatus | null = me?.status === "AKTIV" ? "ZUGESAGT" : null;
+  for (const id of eventIds) {
+    const row = byEvent.get(id);
+    result.set(id, { status: row?.status ?? fallback, note: row?.note ?? null });
+  }
+  return result;
+}
+
+/**
+ * SQL-Bedingung „Mitglied nimmt an diesem Termin teil“: ausdrücklich zugesagt – oder ohne Rückmeldung,
+ * aktiv und bei Terminbeginn schon registriert (Standard ist Zusage).
+ */
+export function participatesSql(userId: SQLWrapper | string, eventId: SQLWrapper, eventStartsAt: SQLWrapper): SQL {
+  const uid = typeof userId === "string" ? sql`${userId}::uuid` : userId;
+  return sql`(
+    exists (select 1 from ${eventParticipations} ep where ep.event_id = ${eventId} and ep.user_id = ${uid} and ep.status = 'ZUGESAGT')
+    or (
+      not exists (select 1 from ${eventParticipations} ep where ep.event_id = ${eventId} and ep.user_id = ${uid})
+      and exists (select 1 from ${users} u where u.id = ${uid} and u.status = 'AKTIV' and u.created_at <= ${eventStartsAt})
+    )
+  )`;
 }
 
 /** Teilnahmen eines Mitglieds (für Profil/Statistik). */
 export async function listParticipationsOfUser(userId: string, opts: { past: boolean; limit?: number }) {
   const now = new Date();
   return db
-    .select({ id: events.id, title: events.title, kind: events.kind, startsAt: events.startsAt, status: eventParticipations.status })
-    .from(eventParticipations)
-    .innerJoin(events, eq(events.id, eventParticipations.eventId))
+    .select({ id: events.id, title: events.title, kind: events.kind, startsAt: events.startsAt })
+    .from(events)
     .where(
       and(
-        eq(eventParticipations.userId, userId),
-        eq(eventParticipations.status, "ZUGESAGT"),
+        participatesSql(userId, events.id, events.startsAt),
         opts.past ? lt(events.startsAt, now) : gte(events.startsAt, now),
         sql`${events.status} <> 'ABGESAGT'`,
       ),

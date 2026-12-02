@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { eventParticipations, events, profiles, users } from "@/server/db/schema";
+import { events, profiles, users } from "@/server/db/schema";
+import { participatesSql } from "./events";
 import { displayName } from "@/lib/format";
 import { zonedToUtc } from "@/lib/dates";
 
@@ -26,9 +27,9 @@ export interface AttendanceRow {
   percent: number;
 }
 
-/** Anwesenheit: Wer war bei wie vielen Kegelabenden dabei (Zusage zählt)? */
+/** Anwesenheit: Wer war bei wie vielen Kegelabenden dabei (Zusage zählt – ohne Absage gilt man als zugesagt)? */
 export async function getAttendance(year?: number): Promise<{ evenings: number; members: AttendanceRow[] }> {
-  const attended = sql<number>`count(${eventParticipations.eventId})::int`;
+  const attended = sql<number>`count(${events.id})::int`;
   const [[{ evenings }], rows] = await Promise.all([
     db.select({ evenings: sql<number>`count(*)::int` }).from(events).where(and(...pastEvenings(year))),
     db
@@ -42,14 +43,7 @@ export async function getAttendance(year?: number): Promise<{ evenings: number; 
       })
       .from(users)
       .innerJoin(profiles, eq(profiles.userId, users.id))
-      .leftJoin(
-        eventParticipations,
-        and(
-          eq(eventParticipations.userId, users.id),
-          eq(eventParticipations.status, "ZUGESAGT"),
-          sql`${eventParticipations.eventId} in (select ${events.id} from ${events} where ${and(...pastEvenings(year))})`,
-        ),
-      )
+      .leftJoin(events, and(...pastEvenings(year), participatesSql(users.id, events.id, events.startsAt)))
       .where(inArray(users.status, ["AKTIV", "PASSIV"]))
       .groupBy(users.id, profiles.firstName, profiles.lastName, profiles.nickname, profiles.avatarImageId)
       .orderBy(desc(attended), profiles.firstName),
@@ -73,8 +67,7 @@ export async function getAttendance(year?: number): Promise<{ evenings: number; 
 export async function getEveningsAttended(userId: string, year?: number) {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
-    .from(eventParticipations)
-    .innerJoin(events, eq(events.id, eventParticipations.eventId))
-    .where(and(eq(eventParticipations.userId, userId), eq(eventParticipations.status, "ZUGESAGT"), ...pastEvenings(year)));
+    .from(events)
+    .where(and(participatesSql(userId, events.id, events.startsAt), ...pastEvenings(year)));
   return Number(row?.n ?? 0);
 }

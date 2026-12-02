@@ -119,7 +119,7 @@ export default async function DashboardPage() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-5">
           {nextEvening ? (
-            <NextEveningBoard event={nextEvening} counts={counts.get(nextEvening.id)!} myStatus={mine.get(nextEvening.id) ?? null} canBypassDeadline={isAdmin} />
+            <NextEveningBoard event={nextEvening} counts={counts.get(nextEvening.id)!} mine={mine.get(nextEvening.id)!} canBypassDeadline={isAdmin} />
           ) : (
             <EmptyState
               title="Noch keine Kegelabende geplant."
@@ -134,7 +134,7 @@ export default async function DashboardPage() {
             ) : (
               <div className="flex flex-col gap-3">
                 {upcomingEvents.map((e) => (
-                  <EventCard key={e.id} event={e} counts={counts.get(e.id)} myStatus={mine.get(e.id) ?? null} />
+                  <EventCard key={e.id} event={e} counts={counts.get(e.id)} myStatus={mine.get(e.id)?.status ?? null} />
                 ))}
               </div>
             )}

@@ -1,0 +1,1 @@
+ALTER TABLE "event_participations" ADD COLUMN "note" text;

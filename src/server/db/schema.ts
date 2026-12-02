@@ -218,7 +218,10 @@ export const events = pgTable(
   ],
 );
 
-/** Rückmeldung eines Mitglieds. Kein Datensatz = noch keine Rückmeldung. */
+/**
+ * Rückmeldung eines Mitglieds. Kein Datensatz = aktive Mitglieder gelten als zugesagt
+ * (passive Mitglieder zählen erst, wenn sie selbst zusagen).
+ */
 export const eventParticipations = pgTable(
   "event_participations",
   {
@@ -229,6 +232,8 @@ export const eventParticipations = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     status: rsvpEnum("status").notNull(),
+    /** Optionaler Hinweis, z. B. „komme 30 Min. später“. */
+    note: text("note"),
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.eventId, t.userId] })],

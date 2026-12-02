@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { MapPin } from "lucide-react";
 import { formatDate, formatTime, formatWeekday } from "@/lib/dates";
-import type { EventRow, ParticipationCounts } from "@/server/services/events";
-import type { RsvpStatus } from "@/server/db/schema";
+import type { EventRow, MyParticipation, ParticipationCounts } from "@/server/services/events";
 import { RsvpButtons } from "./rsvp-buttons";
 import { rsvpState } from "@/lib/rsvp";
 
@@ -10,13 +9,13 @@ import { rsvpState } from "@/lib/rsvp";
 export function NextEveningBoard({
   event,
   counts,
-  myStatus,
+  mine,
   label = "Nächster Kegelabend",
   canBypassDeadline = false,
 }: {
   event: EventRow;
   counts: ParticipationCounts;
-  myStatus: RsvpStatus | null;
+  mine: MyParticipation;
   label?: string;
   /** Admins dürfen auch nach Fristende noch zu-/absagen. */
   canBypassDeadline?: boolean;
@@ -38,7 +37,7 @@ export function NextEveningBoard({
         <span className="mt-1 inline-block text-sm text-messing-hell underline-offset-4 group-hover:underline">Details & Teilnehmer</span>
       </Link>
 
-      <dl className="my-5 grid grid-cols-3 gap-2 border-y border-dashed border-kreide/25 py-4 text-center">
+      <dl className="my-5 grid grid-cols-2 gap-2 border-y border-dashed border-kreide/25 py-4 text-center">
         <div>
           <dt className="text-xs text-kreide-dim">Zusagen</dt>
           <dd className="kreide font-display text-4xl font-bold tabular-nums text-zusage">{counts.zugesagt}</dd>
@@ -47,13 +46,9 @@ export function NextEveningBoard({
           <dt className="text-xs text-kreide-dim">Absagen</dt>
           <dd className="kreide font-display text-4xl font-bold tabular-nums text-absage">{counts.abgesagt}</dd>
         </div>
-        <div>
-          <dt className="text-xs text-kreide-dim">ohne Antwort</dt>
-          <dd className="kreide font-display text-4xl font-bold tabular-nums">{counts.offen}</dd>
-        </div>
       </dl>
 
-      <RsvpButtons eventId={event.id} status={myStatus} disabled={event.status === "ABGESAGT" || rsvp.locked} note={rsvp.note} />
+      <RsvpButtons eventId={event.id} status={mine.status} myNote={mine.note} disabled={event.status === "ABGESAGT" || rsvp.locked} note={rsvp.note} />
     </section>
   );
 }

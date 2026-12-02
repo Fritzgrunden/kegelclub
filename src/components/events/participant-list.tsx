@@ -2,8 +2,8 @@ import Link from "next/link";
 import { Avatar } from "@/components/ui/avatar";
 import type { ParticipantInfo } from "@/server/services/events";
 
-export function ParticipantList({ title, people, tone }: { title: string; people: ParticipantInfo[]; tone: "zusage" | "absage" | "offen" }) {
-  const color = tone === "zusage" ? "text-zusage" : tone === "absage" ? "text-absage" : "text-offen";
+export function ParticipantList({ title, people, tone }: { title: string; people: ParticipantInfo[]; tone: "zusage" | "absage" }) {
+  const color = tone === "zusage" ? "text-zusage" : "text-absage";
   return (
     <section>
       <h3 className={`mb-2 flex items-baseline gap-2 font-display text-lg font-bold ${color}`}>
@@ -17,7 +17,10 @@ export function ParticipantList({ title, people, tone }: { title: string; people
             <li key={p.userId}>
               <Link href={`/mitglieder/${p.userId}`} className="flex min-h-11 items-center gap-2 rounded-full border border-eiche bg-theke-2/60 py-1 pl-1 pr-3.5 text-sm hover:border-messing/50">
                 <Avatar person={p} size="sm" />
-                {p.displayName}
+                <span className="min-w-0">
+                  <span className="block">{p.displayName}</span>
+                  {p.note && <span className="block text-xs text-kreide-dim">„{p.note}“</span>}
+                </span>
               </Link>
             </li>
           ))}

@@ -161,21 +161,24 @@ describe("Erinnerung am Vortag", () => {
     return row.id;
   }
 
-  it("erinnert nur aktive Mitglieder ohne Rückmeldung – und nur einmal", async () => {
-    const offen = await createTestUser({ firstName: "Offen" });
+  it("erinnert aktive Mitglieder, die nicht abgesagt haben – und nur einmal", async () => {
+    const ohne = await createTestUser({ firstName: "Ohne" });
     const zugesagt = await createTestUser();
+    const abgesagt = await createTestUser();
     const passiv = await createTestUser({ status: "PASSIV" });
-    const eOffen = await subscribe(offen.id);
-    await subscribe(zugesagt.id);
+    const eOhne = await subscribe(ohne.id);
+    const eZugesagt = await subscribe(zugesagt.id);
+    await subscribe(abgesagt.id);
     await subscribe(passiv.id);
     const eventId = await tomorrowEvening(12);
     await setParticipation(zugesagt, eventId, "ZUGESAGT");
+    await setParticipation(abgesagt, eventId, "ABGESAGT");
 
     const res = await sendEventReminders(runAt);
-    expect(res).toMatchObject({ events: 1, reminded: 1, notified: 1 });
-    expect(sent.map((s) => s.endpoint)).toEqual([eOffen]);
+    expect(res).toMatchObject({ events: 1, reminded: 1, notified: 2 });
+    expect(sent.map((s) => s.endpoint).sort()).toEqual([eOhne, eZugesagt].sort());
     expect(sent[0].payload.title).toBe("Morgen: Kegelabend");
-    expect(sent[0].payload.body).toMatch(/19:00 Uhr · Zur Kugel – sagst du zu oder ab\? Antwort bis .*07:00 Uhr\./);
+    expect(sent[0].payload.body).toMatch(/19:00 Uhr · Zur Kugel – du bist dabei\. Falls nicht, sag bitte ab \(bis .*07:00 Uhr\)\./);
     expect(sent[0].payload.url).toBe(`/termine/${eventId}`);
 
     sent = [];

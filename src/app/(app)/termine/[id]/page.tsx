@@ -92,13 +92,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               )}
             </ul>
 
-            <dl className="mt-5 grid grid-cols-3 gap-2 border-t border-dashed border-kreide/25 pt-4 text-center">
+            <dl className="mt-5 grid grid-cols-2 gap-2 border-t border-dashed border-kreide/25 pt-4 text-center">
               <div><dt className="text-xs text-kreide-dim">Zusagen</dt><dd className="kreide font-display text-4xl font-bold text-zusage tabular-nums">{overview.zugesagt.length}</dd></div>
               <div><dt className="text-xs text-kreide-dim">Absagen</dt><dd className="kreide font-display text-4xl font-bold text-absage tabular-nums">{overview.abgesagt.length}</dd></div>
-              <div><dt className="text-xs text-kreide-dim">ohne Antwort</dt><dd className="kreide font-display text-4xl font-bold tabular-nums">{overview.offen.length}</dd></div>
             </dl>
             {!cancelled ? (
-              <div className="mt-5"><RsvpButtons eventId={id} status={mine.get(id) ?? null} disabled={rsvp.locked} note={rsvp.note} /></div>
+              <div className="mt-5"><RsvpButtons eventId={id} status={mine.get(id)!.status} myNote={mine.get(id)!.note} disabled={rsvp.locked} note={rsvp.note} /></div>
             ) : (
               <p className="mt-4 text-center text-absage">Dieser Termin wurde abgesagt.</p>
             )}
@@ -114,11 +113,10 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           <Card className="flex flex-col gap-5">
             <ParticipantList title="Zugesagt" people={overview.zugesagt} tone="zusage" />
             <ParticipantList title="Abgesagt" people={overview.abgesagt} tone="absage" />
-            <ParticipantList title="Noch keine Rückmeldung" people={overview.offen} tone="offen" />
           </Card>
 
           {canManage && !cancelled && (
-            <RsvpAdminList eventId={id} zugesagt={overview.zugesagt} abgesagt={overview.abgesagt} offen={overview.offen} />
+            <RsvpAdminList eventId={id} zugesagt={overview.zugesagt} abgesagt={overview.abgesagt} />
           )}
         </div>
 

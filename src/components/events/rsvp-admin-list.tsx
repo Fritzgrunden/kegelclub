@@ -1,27 +1,24 @@
 "use client";
 
 import { useOptimistic, useState, useTransition } from "react";
-import { Check, ChevronDown, Minus, X } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/components/ui/cn";
 import type { RsvpStatus } from "@/server/db/schema";
 import type { ParticipantInfo } from "@/server/services/events";
 import { rsvpForMemberAction } from "@/server/actions/events";
 
-type Choice = RsvpStatus | "KEINE";
-
-const OPTIONS: { value: Choice; label: string; Icon: typeof Check; active: string }[] = [
+const OPTIONS: { value: RsvpStatus; label: string; Icon: typeof Check; active: string }[] = [
   { value: "ZUGESAGT", label: "zugesagt", Icon: Check, active: "border-zusage bg-zusage text-bahn" },
   { value: "ABGESAGT", label: "abgesagt", Icon: X, active: "border-absage bg-absage text-white" },
-  { value: "KEINE", label: "keine Antwort", Icon: Minus, active: "border-kreide-dim bg-theke-2 text-kreide" },
 ];
 
-function MemberRow({ eventId, person, status }: { eventId: string; person: ParticipantInfo; status: Choice }) {
+function MemberRow({ eventId, person, status }: { eventId: string; person: ParticipantInfo; status: RsvpStatus }) {
   const [optimistic, setOptimistic] = useOptimistic(status);
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const choose = (next: Choice) => {
+  const choose = (next: RsvpStatus) => {
     if (next === optimistic) return;
     setError(null);
     startTransition(async () => {
@@ -39,7 +36,10 @@ function MemberRow({ eventId, person, status }: { eventId: string; person: Parti
     <li className="border-b border-eiche/50 py-2 last:border-0">
       <div className="flex items-center gap-2">
         <Avatar person={person} size="sm" />
-        <span className="min-w-0 flex-1 truncate">{person.displayName}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{person.displayName}</span>
+          {person.note && <span className="block truncate text-xs text-kreide-dim">„{person.note}“</span>}
+        </span>
         <div className="flex shrink-0 gap-1.5" role="group" aria-label={`Rückmeldung ${person.displayName}`}>
           {OPTIONS.map(({ value, label, Icon, active }) => (
             <button
@@ -72,17 +72,14 @@ export function RsvpAdminList({
   eventId,
   zugesagt,
   abgesagt,
-  offen,
 }: {
   eventId: string;
   zugesagt: ParticipantInfo[];
   abgesagt: ParticipantInfo[];
-  offen: ParticipantInfo[];
 }) {
   const rows = [
-    ...zugesagt.map((p) => ({ p, s: "ZUGESAGT" as Choice })),
-    ...abgesagt.map((p) => ({ p, s: "ABGESAGT" as Choice })),
-    ...offen.map((p) => ({ p, s: "KEINE" as Choice })),
+    ...zugesagt.map((p) => ({ p, s: "ZUGESAGT" as RsvpStatus })),
+    ...abgesagt.map((p) => ({ p, s: "ABGESAGT" as RsvpStatus })),
   ].sort((a, b) => a.p.displayName.localeCompare(b.p.displayName, "de"));
 
   return (

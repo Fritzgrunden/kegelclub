@@ -57,7 +57,6 @@ export function EventCard({
           )}
           {!cancelled && myStatus === "ZUGESAGT" && <Badge tone="messing">Du bist dabei</Badge>}
           {!cancelled && myStatus === "ABGESAGT" && <Badge>Du hast abgesagt</Badge>}
-          {!cancelled && myStatus === null && <Badge tone="messing">Antwort fehlt</Badge>}
         </div>
       </div>
     </Link>

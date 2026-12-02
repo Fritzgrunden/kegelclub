@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import type { ActionResult } from "@/lib/action-result";
 import type { EventStatus, RsvpStatus } from "@/server/db/schema";
 import {
-  clearParticipation,
   createEvent,
   deleteEvent,
   setEventImage,
@@ -85,8 +84,8 @@ export async function rsvpForMemberAction(fd: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const actor = await requireActor();
     const status = str(fd, "status");
-    if (status !== "ZUGESAGT" && status !== "ABGESAGT" && status !== "KEINE") throw new Error("Ungültiger Status");
-    await setParticipationFor(actor, str(fd, "eventId"), str(fd, "userId"), status === "KEINE" ? null : status);
+    if (status !== "ZUGESAGT" && status !== "ABGESAGT") throw new Error("Ungültiger Status");
+    await setParticipationFor(actor, str(fd, "eventId"), str(fd, "userId"), status);
     revalidatePath("/", "layout");
   });
 }
@@ -95,8 +94,8 @@ export async function rsvpAction(fd: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const actor = await requireActor();
     const status = str(fd, "status");
-    if (status === "KEINE") await clearParticipation(actor, str(fd, "eventId"));
-    else if (status === "ZUGESAGT" || status === "ABGESAGT") await setParticipation(actor, str(fd, "eventId"), status as RsvpStatus);
+    if (status !== "ZUGESAGT" && status !== "ABGESAGT") throw new Error("Ungültiger Status");
+    await setParticipation(actor, str(fd, "eventId"), status as RsvpStatus, str(fd, "note"));
     revalidatePath("/", "layout");
   });
 }
