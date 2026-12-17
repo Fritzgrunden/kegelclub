@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { formatEuro } from "@/lib/format";
 import { formatYmd } from "@/lib/dates";

@@ -43,6 +43,13 @@ function computeEnd(input: EventInput, startsAt: Date): Date | null {
   return endsAt;
 }
 
+/** Termin muss zum Club gehören – sonst „nicht gefunden“. */
+async function findEventInClub(clubId: string, eventId: string) {
+  const event = await db.query.events.findFirst({ where: and(eq(events.id, eventId), eq(events.clubId, clubId)) });
+  if (!event) throw new NotFoundError("Termin nicht gefunden.");
+  return event;
+}
+
 /* ───────────── Anlegen ───────────── */
 
 export async function createEvent(actor: Actor, raw: unknown, imageId: string | null = null) {
@@ -50,6 +57,7 @@ export async function createEvent(actor: Actor, raw: unknown, imageId: string | 
   const input = parseInput(raw);
 
   const common = {
+    clubId: actor.clubId,
     kind: input.kind,
     eventType: input.eventType ?? null,
     title: input.title,
@@ -111,8 +119,7 @@ export async function createEvent(actor: Actor, raw: unknown, imageId: string | 
  */
 export async function updateEvent(actor: Actor, eventId: string, raw: unknown, scope: EditScope = "EINZELN") {
   assertCan(actor, "events:manage");
-  const existing = await db.query.events.findFirst({ where: eq(events.id, eventId) });
-  if (!existing) throw new NotFoundError("Termin nicht gefunden.");
+  const existing = await findEventInClub(actor.clubId, eventId);
   const input = parseInput({ ...(raw as object), kind: existing.kind });
 
   if (scope === "EINZELN" || !existing.seriesId) {
@@ -190,6 +197,7 @@ export async function updateEvent(actor: Actor, eventId: string, raw: unknown, s
     if (missing.length > 0) {
       await tx.insert(events).values(
         missing.map((d) => ({
+          clubId: series.clubId,
           seriesId,
           seriesDate: d,
           kind: series.kind,
@@ -210,19 +218,25 @@ export async function updateEvent(actor: Actor, eventId: string, raw: unknown, s
 
 export async function setEventImage(actor: Actor, eventId: string, imageId: string | null) {
   assertCan(actor, "events:manage");
-  await db.update(events).set({ imageId, updatedAt: new Date() }).where(eq(events.id, eventId));
+  await db
+    .update(events)
+    .set({ imageId, updatedAt: new Date() })
+    .where(and(eq(events.id, eventId), eq(events.clubId, actor.clubId)));
 }
 
 export async function setEventStatus(actor: Actor, eventId: string, status: EventStatus) {
   assertCan(actor, "events:manage");
-  const res = await db.update(events).set({ status, updatedAt: new Date() }).where(eq(events.id, eventId)).returning({ id: events.id });
+  const res = await db
+    .update(events)
+    .set({ status, updatedAt: new Date() })
+    .where(and(eq(events.id, eventId), eq(events.clubId, actor.clubId)))
+    .returning({ id: events.id });
   if (res.length === 0) throw new NotFoundError("Termin nicht gefunden.");
 }
 
 export async function deleteEvent(actor: Actor, eventId: string, scope: DeleteScope = "EINZELN") {
   assertCan(actor, "events:manage");
-  const existing = await db.query.events.findFirst({ where: eq(events.id, eventId) });
-  if (!existing) throw new NotFoundError("Termin nicht gefunden.");
+  const existing = await findEventInClub(actor.clubId, eventId);
 
   if (scope === "FOLGENDE" && existing.seriesId && existing.seriesDate) {
     const seriesId = existing.seriesId;
@@ -238,8 +252,8 @@ export async function deleteEvent(actor: Actor, eventId: string, scope: DeleteSc
 
 /* ───────────── Lesen ───────────── */
 
-export async function getEvent(eventId: string) {
-  const event = await db.query.events.findFirst({ where: eq(events.id, eventId) });
+export async function getEvent(clubId: string, eventId: string) {
+  const event = await db.query.events.findFirst({ where: and(eq(events.id, eventId), eq(events.clubId, clubId)) });
   if (!event) return null;
   const series = event.seriesId ? await db.query.eventSeries.findFirst({ where: eq(eventSeries.id, event.seriesId) }) : null;
   return { ...event, series: series ?? null };
@@ -254,8 +268,8 @@ export interface ListOptions {
   includeCancelled?: boolean;
 }
 
-export async function listEvents(opts: ListOptions = {}) {
-  const conditions = [];
+export async function listEvents(clubId: string, opts: ListOptions = {}) {
+  const conditions = [eq(events.clubId, clubId)];
   if (opts.kind) conditions.push(eq(events.kind, opts.kind));
   if (opts.from) conditions.push(gte(events.startsAt, opts.from));
   if (opts.to) conditions.push(lt(events.startsAt, opts.to));
@@ -263,7 +277,7 @@ export async function listEvents(opts: ListOptions = {}) {
   const rows = await db
     .select()
     .from(events)
-    .where(conditions.length ? and(...conditions) : undefined)
+    .where(and(...conditions))
     .orderBy(opts.order === "desc" ? desc(events.startsAt) : asc(events.startsAt))
     .limit(opts.limit ?? 500);
   return rows;
@@ -274,8 +288,8 @@ export function upcomingThreshold() {
   return new Date(Date.now() - 6 * 60 * 60 * 1000);
 }
 
-export async function getNextEvent(kind?: EventKind) {
-  const [next] = await listEvents({ kind, from: upcomingThreshold(), limit: 1, includeCancelled: false });
+export async function getNextEvent(clubId: string, kind?: EventKind) {
+  const [next] = await listEvents(clubId, { kind, from: upcomingThreshold(), limit: 1, includeCancelled: false });
   return next ?? null;
 }
 
@@ -284,7 +298,7 @@ export async function getNextEvent(kind?: EventKind) {
 /** Nach Ablauf der Frist dürfen nur noch Termin-Verwalter (Admins) Rückmeldungen ändern. */
 async function assertRsvpOpen(actor: Actor, eventId: string) {
   const event = await db.query.events.findFirst({
-    where: eq(events.id, eventId),
+    where: and(eq(events.id, eventId), eq(events.clubId, actor.clubId)),
     columns: { id: true, status: true, startsAt: true, rsvpDeadlineHours: true },
   });
   if (!event) throw new NotFoundError("Termin nicht gefunden.");
@@ -318,10 +332,16 @@ export async function setParticipation(actor: Actor, eventId: string, status: Rs
 /** Admin trägt die Rückmeldung eines anderen Mitglieds ein – z. B. nach Fristende auf Zuruf. Ein Hinweis bleibt erhalten. */
 export async function setParticipationFor(actor: Actor, eventId: string, userId: string, status: RsvpStatus) {
   assertCan(actor, "events:manage");
-  const event = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { id: true, status: true } });
+  const event = await db.query.events.findFirst({
+    where: and(eq(events.id, eventId), eq(events.clubId, actor.clubId)),
+    columns: { id: true, status: true },
+  });
   if (!event) throw new NotFoundError("Termin nicht gefunden.");
   if (event.status === "ABGESAGT") throw new AppError("Dieser Termin wurde abgesagt.");
-  const member = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, status: true } });
+  const member = await db.query.users.findFirst({
+    where: and(eq(users.id, userId), eq(users.clubId, actor.clubId)),
+    columns: { id: true, status: true },
+  });
   if (!member || (member.status !== "AKTIV" && member.status !== "PASSIV")) throw new NotFoundError("Mitglied nicht gefunden.");
 
   await db
@@ -348,7 +368,7 @@ export interface ParticipationOverview {
 }
 
 /** Zusagen/Absagen. Aktive Mitglieder ohne Rückmeldung gelten als zugesagt. */
-export async function getParticipationOverview(eventId: string): Promise<ParticipationOverview> {
+export async function getParticipationOverview(clubId: string, eventId: string): Promise<ParticipationOverview> {
   const members = await db
     .select({
       userId: users.id,
@@ -360,7 +380,7 @@ export async function getParticipationOverview(eventId: string): Promise<Partici
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.userId, users.id))
-    .where(inArray(users.status, ["AKTIV", "PASSIV"]))
+    .where(and(eq(users.clubId, clubId), inArray(users.status, ["AKTIV", "PASSIV"])))
     .orderBy(asc(profiles.firstName));
   const responses = await db.select().from(eventParticipations).where(eq(eventParticipations.eventId, eventId));
   const byUser = new Map(responses.map((r) => [r.userId, r]));
@@ -388,10 +408,13 @@ export interface ParticipationCounts {
   abgesagt: number;
 }
 
-export async function getParticipationCounts(eventIds: string[]): Promise<Map<string, ParticipationCounts>> {
+export async function getParticipationCounts(clubId: string, eventIds: string[]): Promise<Map<string, ParticipationCounts>> {
   const result = new Map<string, ParticipationCounts>();
   if (eventIds.length === 0) return result;
-  const [{ active }] = await db.select({ active: sql<number>`count(*)::int` }).from(users).where(eq(users.status, "AKTIV"));
+  const [{ active }] = await db
+    .select({ active: sql<number>`count(*)::int` })
+    .from(users)
+    .where(and(eq(users.clubId, clubId), eq(users.status, "AKTIV")));
   const rows = await db
     .select({
       eventId: eventParticipations.eventId,
@@ -401,7 +424,7 @@ export async function getParticipationCounts(eventIds: string[]): Promise<Map<st
     })
     .from(eventParticipations)
     .innerJoin(users, eq(users.id, eventParticipations.userId))
-    .where(and(inArray(eventParticipations.eventId, eventIds), inArray(users.status, ["AKTIV", "PASSIV"])))
+    .where(and(eq(users.clubId, clubId), inArray(eventParticipations.eventId, eventIds), inArray(users.status, ["AKTIV", "PASSIV"])))
     .groupBy(eventParticipations.eventId, eventParticipations.status, users.status);
 
   for (const id of eventIds) {
@@ -443,15 +466,15 @@ export async function getMyParticipation(userId: string, eventIds: string[]): Pr
 
 /**
  * SQL-Bedingung „Mitglied nimmt an diesem Termin teil“: ausdrücklich zugesagt – oder ohne Rückmeldung,
- * aktiv und bei Terminbeginn schon registriert (Standard ist Zusage).
+ * aktiv und bei Terminbeginn schon registriert (Standard ist Zusage). Nur Termine des eigenen Clubs zählen.
  */
-export function participatesSql(userId: SQLWrapper | string, eventId: SQLWrapper, eventStartsAt: SQLWrapper): SQL {
+export function participatesSql(userId: SQLWrapper | string, eventId: SQLWrapper, eventStartsAt: SQLWrapper, eventClubId: SQLWrapper): SQL {
   const uid = typeof userId === "string" ? sql`${userId}::uuid` : userId;
   return sql`(
     exists (select 1 from ${eventParticipations} ep where ep.event_id = ${eventId} and ep.user_id = ${uid} and ep.status = 'ZUGESAGT')
     or (
       not exists (select 1 from ${eventParticipations} ep where ep.event_id = ${eventId} and ep.user_id = ${uid})
-      and exists (select 1 from ${users} u where u.id = ${uid} and u.status = 'AKTIV' and u.created_at <= ${eventStartsAt})
+      and exists (select 1 from ${users} u where u.id = ${uid} and u.club_id = ${eventClubId} and u.status = 'AKTIV' and u.created_at <= ${eventStartsAt})
     )
   )`;
 }
@@ -464,7 +487,7 @@ export async function listParticipationsOfUser(userId: string, opts: { past: boo
     .from(events)
     .where(
       and(
-        participatesSql(userId, events.id, events.startsAt),
+        participatesSql(userId, events.id, events.startsAt, events.clubId),
         opts.past ? lt(events.startsAt, now) : gte(events.startsAt, now),
         sql`${events.status} <> 'ABGESAGT'`,
       ),
@@ -474,6 +497,10 @@ export async function listParticipationsOfUser(userId: string, opts: { past: boo
 }
 
 /** Termine im Zeitraum (für Kalender). */
-export async function listEventsBetween(from: Date, to: Date) {
-  return db.select().from(events).where(and(gte(events.startsAt, from), lte(events.startsAt, to))).orderBy(asc(events.startsAt));
+export async function listEventsBetween(clubId: string, from: Date, to: Date) {
+  return db
+    .select()
+    .from(events)
+    .where(and(eq(events.clubId, clubId), gte(events.startsAt, from), lte(events.startsAt, to)))
+    .orderBy(asc(events.startsAt));
 }

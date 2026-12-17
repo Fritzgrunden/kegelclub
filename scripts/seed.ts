@@ -11,6 +11,8 @@ import { hashPassword } from "../src/server/auth/crypto";
 import { createEvent, updateEvent } from "../src/server/services/events";
 import { createPenalty, savePenaltyType, setPenaltyPaid } from "../src/server/services/penalties";
 import { updateSettings } from "../src/server/services/settings";
+import { createClub, getClubBySlug } from "../src/server/services/clubs";
+import { DEFAULT_CLUB_SLUG } from "../src/lib/club-routes";
 import { loadPermissions } from "../src/server/services/roles";
 import type { Permission } from "../src/lib/permissions";
 import { addDaysYmd, toYmd } from "../src/lib/dates";
@@ -49,28 +51,28 @@ async function main() {
     throw new Error("Die Datenbank enthält bereits Benutzer. Mit `npm run db:seed -- --reset` werden ALLE Daten gelöscht und neu angelegt.");
   }
   if (reset) {
-    await db.execute(sql`
-      truncate table cash_entries, penalties, penalty_types, event_participations,
-      events, event_series, password_reset_tokens, sessions, rate_limits, user_roles, profiles, images, users, settings cascade`);
+    // Löscht alle Clubs samt ihrer Daten (Fremdschlüssel mit cascade)
+    await db.execute(sql`truncate table clubs, sessions, rate_limits, password_reset_tokens, push_subscriptions cascade`);
   }
+  const clubId = (await getClubBySlug(DEFAULT_CLUB_SLUG))?.id ?? (await createClub({ slug: DEFAULT_CLUB_SLUG, name: "KC Kugelschaden" }));
 
   console.log("→ Mitglieder");
   const hash = await hashPassword(password);
-  const people: { id: string; permissions: Permission[]; status: UserStatus; email: string }[] = [];
+  const people: { id: string; clubId: string; permissions: Permission[]; status: UserStatus; email: string }[] = [];
   for (const m of MEMBERS) {
     const email = `${m.first.toLowerCase().replace("ü", "ue")}@demo.kegelclub.test`;
     const status = m.status ?? "AKTIV";
-    const [u] = await db.insert(users).values({ email, passwordHash: hash, status }).returning({ id: users.id });
+    const [u] = await db.insert(users).values({ clubId, email, passwordHash: hash, status }).returning({ id: users.id });
     await db.insert(profiles).values({ userId: u.id, firstName: m.first, lastName: m.last, nickname: m.nick ?? null, birthday: m.birthday });
     const roles: Role[] = ["MITGLIED", ...m.roles];
-    await db.insert(userRoles).values(roles.map((role) => ({ userId: u.id, role })));
-    people.push({ id: u.id, permissions: await loadPermissions(u.id), status, email });
+    await db.insert(userRoles).values(roles.map((role) => ({ userId: u.id, clubId, role })));
+    people.push({ id: u.id, clubId, permissions: await loadPermissions(u.id), status, email });
   }
   const admin = people[0];
   const kassenwart = people[1];
   const active = people.filter((p) => p.status === "AKTIV");
 
-  await updateSettings(admin, { clubName: "Kegelclub Alle Neune (Demo)", defaultLocation: "Gaststätte Zur Goldenen Kugel, Bahn 2", defaultTime: "19:00", defaultRsvpDeadlineHours: "" });
+  await updateSettings(admin, { clubName: "KC Kugelschaden (Demo)", defaultLocation: "Gaststätte Zur Goldenen Kugel, Bahn 2", defaultTime: "19:00", defaultRsvpDeadlineHours: "" });
 
   console.log("→ Kegelabende (Serie alle 2 Wochen) & Events");
   const today = toYmd(new Date());
@@ -166,11 +168,22 @@ async function main() {
     date: past.length ? toYmd(past.at(-1)!.startsAt) : today, eventId: past.at(-1)?.id ?? null, comment: "Geburtstagsrunde nachholen",
   });
 
+  console.log("→ Zweiter Club (zum Testen der Trennung)");
+  const otherClubId = await createClub({ slug: "kegelfreunde-demo", name: "Kegelfreunde Musterstadt (Demo)" });
+  for (const [first, last, roles] of [["Paula", "Zweitclub", ["ADMIN"]], ["Peter", "Beispiel", []]] as const) {
+    // Peter gibt es in beiden Clubs mit derselben E-Mail – je ein eigenes Konto
+    const email = `${first.toLowerCase()}@demo.kegelclub.test`;
+    const [u] = await db.insert(users).values({ clubId: otherClubId, email, passwordHash: hash, status: "AKTIV" }).returning({ id: users.id });
+    await db.insert(profiles).values({ userId: u.id, firstName: first, lastName: last });
+    await db.insert(userRoles).values(["MITGLIED", ...roles].map((role) => ({ userId: u.id, clubId: otherClubId, role })));
+  }
+
   console.log("\n✔ Demo-Daten angelegt. Anmeldung z. B. mit:");
   console.log(`   Admin:       ${admin.email}`);
   console.log(`   Kassenwart:  ${kassenwart.email}`);
   console.log(`   Mitglied:    ${people[2].email}`);
   console.log("   Passwort:    (Wert aus SEED_DEMO_PASSWORD)");
+  console.log(`   Adressen:    /${DEFAULT_CLUB_SLUG} und /kegelfreunde-demo (Admin dort: paula@demo.kegelclub.test)`);
 }
 
 main()

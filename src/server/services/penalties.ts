@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, isNull, lt, ne, sql } from "drizzle-orm";
 import { addDaysYmd, toYmd, zonedToUtc } from "@/lib/dates";
 import { db } from "@/server/db";
-import { events, penalties, penaltyTypes, profiles } from "@/server/db/schema";
+import { events, penalties, penaltyTypes, profiles, users } from "@/server/db/schema";
 import { AppError, NotFoundError } from "@/lib/errors";
 import { displayName, penaltyLabel } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
@@ -15,11 +15,11 @@ const KASSENWART_ONLY = "Nur der Kassenwart darf Strafen verwalten.";
 
 /* ───────────── Strafkatalog ───────────── */
 
-export async function listPenaltyTypes(opts: { includeInactive?: boolean } = {}) {
+export async function listPenaltyTypes(clubId: string, opts: { includeInactive?: boolean } = {}) {
   return db
     .select()
     .from(penaltyTypes)
-    .where(opts.includeInactive ? undefined : eq(penaltyTypes.active, true))
+    .where(and(eq(penaltyTypes.clubId, clubId), opts.includeInactive ? undefined : eq(penaltyTypes.active, true)))
     .orderBy(asc(penaltyTypes.sortOrder), asc(penaltyTypes.name));
 }
 
@@ -28,17 +28,23 @@ export async function savePenaltyType(actor: Actor, id: string | null, raw: unkn
   const parsed = penaltyTypeSchema.safeParse(raw);
   if (!parsed.success) throw new AppError("Bitte die markierten Felder prüfen.", "VALIDATION", zodFieldErrors(parsed.error));
   if (id) {
-    const res = await db.update(penaltyTypes).set({ ...parsed.data, updatedAt: new Date() }).where(eq(penaltyTypes.id, id)).returning({ id: penaltyTypes.id });
+    const res = await db
+      .update(penaltyTypes)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(and(eq(penaltyTypes.id, id), eq(penaltyTypes.clubId, actor.clubId)))
+      .returning({ id: penaltyTypes.id });
     if (res.length === 0) throw new NotFoundError("Strafart nicht gefunden.");
     return id;
   }
-  const [row] = await db.insert(penaltyTypes).values(parsed.data).returning({ id: penaltyTypes.id });
+  const [row] = await db.insert(penaltyTypes).values({ ...parsed.data, clubId: actor.clubId }).returning({ id: penaltyTypes.id });
   return row.id;
 }
 
 /** Bereits vergebene Strafarten bleiben erhalten (Historie) – sie können nur deaktiviert werden. */
 export async function deletePenaltyType(actor: Actor, id: string) {
   assertCan(actor, "penalty-catalog:manage", KASSENWART_ONLY);
+  const type = await db.query.penaltyTypes.findFirst({ where: and(eq(penaltyTypes.id, id), eq(penaltyTypes.clubId, actor.clubId)), columns: { id: true } });
+  if (!type) throw new NotFoundError("Strafart nicht gefunden.");
   const used = await db.query.penalties.findFirst({ where: eq(penalties.penaltyTypeId, id), columns: { id: true } });
   if (used) throw new AppError("Diese Strafart wurde bereits vergeben. Setze sie stattdessen auf „inaktiv“.");
   await db.delete(penaltyTypes).where(eq(penaltyTypes.id, id));
@@ -46,19 +52,24 @@ export async function deletePenaltyType(actor: Actor, id: string) {
 
 /* ───────────── Vergebene Strafen ───────────── */
 
-async function resolve(raw: unknown) {
+async function resolve(clubId: string, raw: unknown) {
   const parsed = penaltySchema.safeParse(raw);
   if (!parsed.success) throw new AppError("Bitte die markierten Felder prüfen.", "VALIDATION", zodFieldErrors(parsed.error));
   const input = parsed.data;
   let amountCents = input.amountCents;
   if (input.penaltyTypeId) {
-    const type = await db.query.penaltyTypes.findFirst({ where: eq(penaltyTypes.id, input.penaltyTypeId) });
+    const type = await db.query.penaltyTypes.findFirst({ where: and(eq(penaltyTypes.id, input.penaltyTypeId), eq(penaltyTypes.clubId, clubId)) });
     if (!type) throw new AppError("Strafart nicht gefunden.", "VALIDATION", { penaltyTypeId: "Unbekannte Strafart." });
     amountCents ??= type.amountCents;
   }
-  const member = await db.query.profiles.findFirst({ where: eq(profiles.userId, input.userId), columns: { userId: true } });
+  const member = await db.query.users.findFirst({ where: and(eq(users.id, input.userId), eq(users.clubId, clubId)), columns: { id: true } });
   if (!member) throw new AppError("Mitglied nicht gefunden.", "VALIDATION", { userId: "Unbekanntes Mitglied." });
+  if (input.eventId) {
+    const event = await db.query.events.findFirst({ where: and(eq(events.id, input.eventId), eq(events.clubId, clubId)), columns: { id: true } });
+    if (!event) throw new AppError("Termin nicht gefunden.", "VALIDATION", { eventId: "Unbekannter Termin." });
+  }
   return {
+    clubId,
     userId: input.userId,
     penaltyTypeId: input.penaltyTypeId,
     customLabel: input.penaltyTypeId ? null : input.customLabel,
@@ -72,19 +83,20 @@ async function resolve(raw: unknown) {
 
 export async function createPenalty(actor: Actor, raw: unknown) {
   assertCan(actor, "penalties:manage", KASSENWART_ONLY);
-  const values = await resolve(raw);
+  const values = await resolve(actor.clubId, raw);
   const [row] = await db.insert(penalties).values({ ...values, createdById: actor.id }).returning({ id: penalties.id });
   await settleCredit(values.userId);
   return row.id;
 }
 
 /** Heutiger Termin (Kegelabend bevorzugt), abgesagte zählen nicht. */
-async function todaysEventId(today: string) {
+async function todaysEventId(clubId: string, today: string) {
   const todays = await db
     .select({ id: events.id, kind: events.kind })
     .from(events)
     .where(
       and(
+        eq(events.clubId, clubId),
         gte(events.startsAt, zonedToUtc(today, "00:00")),
         lt(events.startsAt, zonedToUtc(addDaysYmd(today, 1), "00:00")),
         ne(events.status, "ABGESAGT"),
@@ -102,7 +114,7 @@ async function todaysEventId(today: string) {
 export async function createQuickPenalty(actor: Actor, userId: string, penaltyTypeId: string, quantity = 1) {
   assertCan(actor, "penalties:manage", KASSENWART_ONLY);
   const today = toYmd(new Date());
-  return createPenalty(actor, { userId, penaltyTypeId, amountCents: null, quantity, date: today, eventId: await todaysEventId(today) });
+  return createPenalty(actor, { userId, penaltyTypeId, amountCents: null, quantity, date: today, eventId: await todaysEventId(actor.clubId, today) });
 }
 
 /**
@@ -113,13 +125,16 @@ export async function createQuickCustomPenalty(actor: Actor, userId: string, lab
   assertCan(actor, "penalties:manage", KASSENWART_ONLY);
   if (saveToCatalog) return createQuickPenalty(actor, userId, await savePenaltyType(actor, null, { name: label, amountCents, active: true }), quantity);
   const today = toYmd(new Date());
-  return createPenalty(actor, { userId, penaltyTypeId: null, customLabel: label, amountCents, quantity, date: today, eventId: await todaysEventId(today) });
+  return createPenalty(actor, { userId, penaltyTypeId: null, customLabel: label, amountCents, quantity, date: today, eventId: await todaysEventId(actor.clubId, today) });
 }
 
 export async function updatePenalty(actor: Actor, id: string, raw: unknown) {
   assertCan(actor, "penalties:manage", KASSENWART_ONLY);
-  const values = await resolve(raw);
-  const [before] = await db.select({ userId: penalties.userId }).from(penalties).where(eq(penalties.id, id));
+  const values = await resolve(actor.clubId, raw);
+  const [before] = await db
+    .select({ userId: penalties.userId })
+    .from(penalties)
+    .where(and(eq(penalties.id, id), eq(penalties.clubId, actor.clubId)));
   if (!before) throw new NotFoundError("Strafe nicht gefunden.");
   // Wechselt das Mitglied, gehört das verrechnete Guthaben nicht mehr dazu.
   const reset = before.userId !== values.userId ? { creditCents: 0, paidAt: null } : {};
@@ -131,7 +146,7 @@ export async function updatePenalty(actor: Actor, id: string, raw: unknown) {
 /** Freiwerdendes Guthaben bleibt stehen und wird mit der nächsten Strafe verrechnet. */
 export async function deletePenalty(actor: Actor, id: string) {
   assertCan(actor, "penalties:manage", KASSENWART_ONLY);
-  await db.delete(penalties).where(eq(penalties.id, id));
+  await db.delete(penalties).where(and(eq(penalties.id, id), eq(penalties.clubId, actor.clubId)));
 }
 
 /**
@@ -143,7 +158,7 @@ export async function setPenaltyPaid(actor: Actor, id: string, paid: boolean) {
   await db
     .update(penalties)
     .set(paid ? { paidAt: new Date(), updatedAt: new Date() } : { paidAt: null, creditCents: 0, updatedAt: new Date() })
-    .where(eq(penalties.id, id));
+    .where(and(eq(penalties.id, id), eq(penalties.clubId, actor.clubId)));
 }
 
 /** Ein Mitglied zahlt alles auf einmal: alle offenen Strafen als bezahlt markieren. Gibt die Anzahl zurück. */
@@ -152,13 +167,13 @@ export async function markAllPaidForMember(actor: Actor, userId: string) {
   const res = await db
     .update(penalties)
     .set({ paidAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(penalties.userId, userId), isNull(penalties.paidAt)))
+    .where(and(eq(penalties.clubId, actor.clubId), eq(penalties.userId, userId), isNull(penalties.paidAt)))
     .returning({ id: penalties.id });
   return res.length;
 }
 
-export async function getPenalty(id: string) {
-  return db.query.penalties.findFirst({ where: eq(penalties.id, id) });
+export async function getPenalty(clubId: string, id: string) {
+  return db.query.penalties.findFirst({ where: and(eq(penalties.id, id), eq(penalties.clubId, clubId)) });
 }
 
 export interface PenaltyListItem {
@@ -185,7 +200,7 @@ export async function listPenalties(
   opts: { userId?: string; eventId?: string; openOnly?: boolean; limit?: number } = {},
 ): Promise<PenaltyListItem[]> {
   const targetUser = hasPermission(actor, "penalties:view-all") ? opts.userId : actor.id;
-  const conditions = [];
+  const conditions = [eq(penalties.clubId, actor.clubId)];
   if (targetUser) conditions.push(eq(penalties.userId, targetUser));
   if (opts.eventId) conditions.push(eq(penalties.eventId, opts.eventId));
   if (opts.openOnly) conditions.push(isNull(penalties.paidAt));
@@ -213,7 +228,7 @@ export async function listPenalties(
     .innerJoin(profiles, eq(profiles.userId, penalties.userId))
     .leftJoin(penaltyTypes, eq(penaltyTypes.id, penalties.penaltyTypeId))
     .leftJoin(events, eq(events.id, penalties.eventId))
-    .where(conditions.length ? and(...conditions) : undefined)
+    .where(and(...conditions))
     .orderBy(desc(penalties.date), desc(penalties.createdAt))
     .limit(opts.limit ?? 500);
 
@@ -267,7 +282,10 @@ export interface PenaltyStats {
 /** Lustige Auswertung für alle, die alle Strafen sehen dürfen – optional für ein Jahr. */
 export async function getPenaltyStats(actor: Actor, year?: number): Promise<PenaltyStats> {
   assertCan(actor, "penalties:view-all");
-  const inYear = year ? and(gte(penalties.date, `${year}-01-01`), lt(penalties.date, `${year + 1}-01-01`)) : undefined;
+  const inYear = and(
+    eq(penalties.clubId, actor.clubId),
+    year ? and(gte(penalties.date, `${year}-01-01`), lt(penalties.date, `${year + 1}-01-01`)) : undefined,
+  );
   // Ohne Parameter, damit SELECT und GROUP BY denselben Ausdruck haben
   const label = sql<string | null>`coalesce(${penaltyTypes.name}, ${penalties.customLabel})`;
   const labelText = (l: string | null) => l ?? "Sonstige Strafe";
@@ -354,7 +372,7 @@ export async function getOpenTotalsByMember(actor: Actor) {
     })
     .from(penalties)
     .innerJoin(profiles, eq(profiles.userId, penalties.userId))
-    .where(isNull(penalties.paidAt))
+    .where(and(eq(penalties.clubId, actor.clubId), isNull(penalties.paidAt)))
     .groupBy(penalties.userId, profiles.firstName, profiles.lastName, profiles.nickname, profiles.avatarImageId)
     .orderBy(desc(sql`sum(${penalties.amountCents} - ${penalties.creditCents})`));
   return rows.map((r) => ({ ...r, displayName: displayName(r), n: Number(r.n), total: Number(r.total) }));

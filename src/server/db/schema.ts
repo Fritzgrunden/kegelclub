@@ -11,6 +11,7 @@ import {
   index,
   uniqueIndex,
   customType,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
@@ -47,21 +48,50 @@ export const recurrenceEnum = pgEnum("recurrence", [
 ]);
 export const rsvpEnum = pgEnum("rsvp_status", ["ZUGESAGT", "ABGESAGT"]);
 export const cashEntryKindEnum = pgEnum("cash_entry_kind", ["EINNAHME", "AUSGABE"]);
+export const clubStatusEnum = pgEnum("club_status", ["AKTIV", "GESPERRT"]);
+
+/* ───────────── Clubs ───────────── */
+
+/**
+ * Ein Kegelclub. Alle Daten gehören genau einem Club; Mitglieder sehen nur ihren eigenen Club.
+ * Erreichbar unter `/<slug>/…`.
+ */
+export const clubs = pgTable("clubs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Kurzname im Link, z. B. "kc-kugelschaden". */
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  status: clubStatusEnum("status").notNull().default("AKTIV"),
+  createdAt: createdAt(),
+});
+
+/** Zugehörigkeit zu einem Club; wird der Club gelöscht, verschwinden seine Daten mit. */
+const clubId = () =>
+  uuid("club_id")
+    .notNull()
+    .references(() => clubs.id, { onDelete: "cascade" });
 
 /* ───────────── Benutzer & Authentifizierung ───────────── */
 
-export const users = pgTable("users", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  status: userStatusEnum("status").notNull().default("AUSSTEHEND"),
-  passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+/** Ein Konto gehört genau einem Club; dieselbe E-Mail darf es in mehreren Clubs geben. */
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clubId: clubId(),
+    email: text("email").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    status: userStatusEnum("status").notNull().default("AUSSTEHEND"),
+    passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("users_club_email_idx").on(t.clubId, t.email)],
+);
 
 export const images = pgTable("images", {
   id: uuid("id").primaryKey().defaultRandom(),
+  clubId: clubId(),
   uploadedById: uuid("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
   mimeType: text("mime_type").notNull(),
   data: bytea("data").notNull(),
@@ -85,16 +115,21 @@ export const profiles = pgTable("profiles", {
  * Rollen mit frei wählbaren Rechten. MITGLIED und ADMIN sind Systemrollen (nicht löschbar),
  * weitere Rollen legt der Admin selbst an. Der Schlüssel neuer Rollen ist eine zufällige ID.
  */
-export const roles = pgTable("roles", {
-  key: text("key").primaryKey(),
-  name: text("name").notNull(),
-  description: text("description"),
-  permissions: text("permissions").array().notNull().default([]),
-  isSystem: boolean("is_system").notNull().default(false),
-  sortOrder: integer("sort_order").notNull().default(0),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const roles = pgTable(
+  "roles",
+  {
+    clubId: clubId(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    permissions: text("permissions").array().notNull().default([]),
+    isSystem: boolean("is_system").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.clubId, t.key] })],
+);
 
 /** Mehrere Rollen pro Benutzer möglich (z. B. Admin + Kassenwart). MITGLIED gilt implizit für alle. */
 export const userRoles = pgTable(
@@ -103,11 +138,15 @@ export const userRoles = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    role: text("role")
-      .notNull()
-      .references(() => roles.key, { onDelete: "cascade", onUpdate: "cascade" }),
+    clubId: clubId(),
+    role: text("role").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.role] })],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.role] }),
+    foreignKey({ columns: [t.clubId, t.role], foreignColumns: [roles.clubId, roles.key], name: "user_roles_club_role_fk" })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  ],
 );
 
 export const sessions = pgTable(
@@ -161,6 +200,7 @@ export const pushSubscriptions = pgTable(
 /** Regel einer wiederkehrenden Terminserie. Einzeltermine liegen in `events`. */
 export const eventSeries = pgTable("event_series", {
   id: uuid("id").primaryKey().defaultRandom(),
+  clubId: clubId(),
   kind: eventKindEnum("kind").notNull(),
   eventType: eventTypeEnum("event_type"),
   title: text("title").notNull(),
@@ -188,6 +228,7 @@ export const events = pgTable(
   "events",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    clubId: clubId(),
     seriesId: uuid("series_id").references(() => eventSeries.id, { onDelete: "set null" }),
     /** Ursprüngliches Datum innerhalb der Serie (bleibt auch bei Verschiebung erhalten). */
     seriesDate: date("series_date", { mode: "string" }),
@@ -211,7 +252,7 @@ export const events = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("events_starts_at_idx").on(t.startsAt),
+    index("events_club_starts_at_idx").on(t.clubId, t.startsAt),
     uniqueIndex("events_series_date_idx").on(t.seriesId, t.seriesDate),
   ],
 );
@@ -241,6 +282,7 @@ export const eventParticipations = pgTable(
 
 export const penaltyTypes = pgTable("penalty_types", {
   id: uuid("id").primaryKey().defaultRandom(),
+  clubId: clubId(),
   name: text("name").notNull(),
   description: text("description"),
   amountCents: integer("amount_cents").notNull(),
@@ -254,6 +296,7 @@ export const penalties = pgTable(
   "penalties",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    clubId: clubId(),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -274,7 +317,7 @@ export const penalties = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("penalties_user_idx").on(t.userId)],
+  (t) => [index("penalties_user_idx").on(t.userId), index("penalties_club_idx").on(t.clubId)],
 );
 
 /* ───────────── Kasse ───────────── */
@@ -288,6 +331,7 @@ export const cashEntries = pgTable(
   "cash_entries",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    clubId: clubId(),
     kind: cashEntryKindEnum("kind").notNull(),
     amountCents: integer("amount_cents").notNull(),
     description: text("description").notNull(),
@@ -296,15 +340,20 @@ export const cashEntries = pgTable(
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("cash_entries_date_idx").on(t.date), index("cash_entries_paid_by_idx").on(t.paidByUserId)],
+  (t) => [index("cash_entries_club_date_idx").on(t.clubId, t.date), index("cash_entries_paid_by_idx").on(t.paidByUserId)],
 );
 
 /* ───────────── Einstellungen ───────────── */
 
-export const settings = pgTable("settings", {
-  key: text("key").primaryKey(),
-  value: text("value").notNull(),
-});
+export const settings = pgTable(
+  "settings",
+  {
+    clubId: clubId(),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.clubId, t.key] })],
+);
 
 /** Schlüssel einer Rolle (MITGLIED, KASSENWART, ADMIN oder ID einer selbst angelegten Rolle). */
 export type Role = string;
@@ -315,3 +364,5 @@ export type EventStatus = (typeof eventStatusEnum.enumValues)[number];
 export type Recurrence = (typeof recurrenceEnum.enumValues)[number];
 export type RsvpStatus = (typeof rsvpEnum.enumValues)[number];
 export type CashEntryKind = (typeof cashEntryKindEnum.enumValues)[number];
+export type ClubStatus = (typeof clubStatusEnum.enumValues)[number];
+export type Club = typeof clubs.$inferSelect;

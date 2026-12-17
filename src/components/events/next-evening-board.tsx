@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { MapPin } from "lucide-react";
 import { formatDate, formatTime, formatWeekday } from "@/lib/dates";
 import type { EventRow, MyParticipation, ParticipationCounts } from "@/server/services/events";

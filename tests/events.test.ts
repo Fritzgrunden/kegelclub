@@ -16,9 +16,14 @@ import {
   setParticipationFor,
   updateEvent,
 } from "@/server/services/events";
-import { createTestUser, truncateAll } from "./helpers";
+import { createTestUser, truncateAll, defaultClubId } from "./helpers";
 
-beforeEach(truncateAll);
+let CLUB = "";
+
+beforeEach(async () => {
+  await truncateAll();
+  CLUB = await defaultClubId();
+});
 
 function future(days: number) {
   return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
@@ -127,16 +132,16 @@ describe("An- und Abmeldung", () => {
 
     await setParticipation(max, eventId, "ZUGESAGT");
     await setParticipation(peter, eventId, "ABGESAGT");
-    let o = await getParticipationOverview(eventId);
+    let o = await getParticipationOverview(CLUB, eventId);
     expect(o.zugesagt.map((p) => p.firstName).sort()).toEqual(["Admin", "Klaus", "Max"]);
     expect(o.abgesagt.map((p) => p.firstName)).toEqual(["Peter"]);
-    expect((await getParticipationCounts([eventId])).get(eventId)).toEqual({ zugesagt: 3, abgesagt: 1 });
+    expect((await getParticipationCounts(CLUB, [eventId])).get(eventId)).toEqual({ zugesagt: 3, abgesagt: 1 });
 
     await setParticipation(peter, eventId, "ZUGESAGT");
-    o = await getParticipationOverview(eventId);
+    o = await getParticipationOverview(CLUB, eventId);
     expect(o.zugesagt.length).toBe(4);
     expect(o.abgesagt.length).toBe(0);
-    expect((await getParticipationCounts([eventId])).get(eventId)).toEqual({ zugesagt: 4, abgesagt: 0 });
+    expect((await getParticipationCounts(CLUB, [eventId])).get(eventId)).toEqual({ zugesagt: 4, abgesagt: 0 });
   });
 
   it("passive Mitglieder zählen erst nach eigener Zusage; eigene Rückmeldung mit Standard", async () => {
@@ -146,10 +151,10 @@ describe("An- und Abmeldung", () => {
 
     expect((await getMyParticipation(admin.id, [eventId])).get(eventId)).toEqual({ status: "ZUGESAGT", note: null });
     expect((await getMyParticipation(passiv.id, [eventId])).get(eventId)).toEqual({ status: null, note: null });
-    expect((await getParticipationOverview(eventId)).zugesagt.map((p) => p.firstName)).not.toContain("Passiv");
+    expect((await getParticipationOverview(CLUB, eventId)).zugesagt.map((p) => p.firstName)).not.toContain("Passiv");
 
     await setParticipation(passiv, eventId, "ZUGESAGT");
-    expect((await getParticipationOverview(eventId)).zugesagt.map((p) => p.firstName)).toContain("Passiv");
+    expect((await getParticipationOverview(CLUB, eventId)).zugesagt.map((p) => p.firstName)).toContain("Passiv");
   });
 
   it("Hinweis zur Rückmeldung wird gespeichert, geändert und geleert", async () => {
@@ -158,14 +163,14 @@ describe("An- und Abmeldung", () => {
     const { eventId } = await createEvent(admin, { kind: "KEGELABEND", title: "K", date: future(5), time: "19:00" });
 
     await setParticipation(max, eventId, "ZUGESAGT", "  komme 30 Min. später ");
-    let o = await getParticipationOverview(eventId);
+    let o = await getParticipationOverview(CLUB, eventId);
     expect(o.zugesagt.find((p) => p.userId === max.id)?.note).toBe("komme 30 Min. später");
     expect((await getMyParticipation(max.id, [eventId])).get(eventId)).toEqual({ status: "ZUGESAGT", note: "komme 30 Min. später" });
 
     await setParticipation(max, eventId, "ABGESAGT", "Urlaub");
     // Admin ändert den Status – der Hinweis bleibt
     await setParticipationFor(admin, eventId, max.id, "ZUGESAGT");
-    o = await getParticipationOverview(eventId);
+    o = await getParticipationOverview(CLUB, eventId);
     expect(o.zugesagt.find((p) => p.userId === max.id)?.note).toBe("Urlaub");
 
     await setParticipation(max, eventId, "ZUGESAGT", "");
@@ -180,7 +185,7 @@ describe("An- und Abmeldung", () => {
     const { eventId } = await createEvent(admin, { kind: "KEGELABEND", title: "K", date: future(5), time: "19:00" });
     await setParticipation(m, eventId, "ZUGESAGT");
     await setParticipation(m, eventId, "ABGESAGT");
-    const o = await getParticipationOverview(eventId);
+    const o = await getParticipationOverview(CLUB, eventId);
     expect(o.abgesagt.map((p) => p.userId)).toContain(m.id);
   });
 
@@ -191,7 +196,7 @@ describe("An- und Abmeldung", () => {
       kind: "EVENT", eventType: "KEGELTOUR", title: "Kegeltour Sauerland", date: future(20), time: "08:00", endDate: future(22), endTime: "18:00",
     });
     await setParticipation(m, eventId, "ABGESAGT");
-    const o = await getParticipationOverview(eventId);
+    const o = await getParticipationOverview(CLUB, eventId);
     expect(o.zugesagt.map((p) => p.userId)).toEqual([admin.id]);
     expect(o.abgesagt.map((p) => p.userId)).toEqual([m.id]);
   });
@@ -218,7 +223,7 @@ describe("Zu-/Absagefrist", () => {
     const startsAt = new Date(Date.now() + hours * 3600000);
     const [row] = await getDb()
       .insert(events)
-      .values({ kind: "KEGELABEND", title: "Kegelabend", startsAt, rsvpDeadlineHours: deadlineHours })
+      .values({ clubId: CLUB, kind: "KEGELABEND", title: "Kegelabend", startsAt, rsvpDeadlineHours: deadlineHours })
       .returning({ id: events.id });
     return { admin, eventId: row.id };
   }
@@ -239,7 +244,7 @@ describe("Zu-/Absagefrist", () => {
     const m = await createTestUser();
     await setParticipation(m, eventId, "ZUGESAGT");
     await setParticipation(m, eventId, "ABGESAGT");
-    expect((await getParticipationOverview(eventId)).abgesagt.map((p) => p.userId)).toEqual([m.id]);
+    expect((await getParticipationOverview(CLUB, eventId)).abgesagt.map((p) => p.userId)).toEqual([m.id]);
   });
 
   it("nach Fristende sind Mitglieder gesperrt, Admins nicht", async () => {
@@ -247,7 +252,7 @@ describe("Zu-/Absagefrist", () => {
     const m = await createTestUser();
     await expect(setParticipation(m, eventId, "ABGESAGT")).rejects.toThrow(/Frist/);
     await setParticipation(admin, eventId, "ABGESAGT");
-    expect((await getParticipationOverview(eventId)).abgesagt.map((p) => p.userId)).toEqual([admin.id]);
+    expect((await getParticipationOverview(CLUB, eventId)).abgesagt.map((p) => p.userId)).toEqual([admin.id]);
   });
 
   it("ohne Frist bleibt alles wie bisher", async () => {
@@ -271,14 +276,14 @@ describe("Admin trägt Rückmeldungen für andere ein", () => {
     const other = await createTestUser();
     const [row] = await getDb()
       .insert(events)
-      .values({ kind: "KEGELABEND", title: "Kegelabend", startsAt: new Date(Date.now() + 2 * 3600000), rsvpDeadlineHours: 24 })
+      .values({ clubId: CLUB, kind: "KEGELABEND", title: "Kegelabend", startsAt: new Date(Date.now() + 2 * 3600000), rsvpDeadlineHours: 24 })
       .returning({ id: events.id });
 
     await setParticipationFor(admin, row.id, m.id, "ABGESAGT");
-    expect((await getParticipationOverview(row.id)).abgesagt.map((p) => p.userId)).toEqual([m.id]);
+    expect((await getParticipationOverview(CLUB, row.id)).abgesagt.map((p) => p.userId)).toEqual([m.id]);
     await setParticipationFor(admin, row.id, m.id, "ZUGESAGT");
-    expect((await getParticipationOverview(row.id)).zugesagt.map((p) => p.userId)).toContain(m.id);
-    expect((await getParticipationOverview(row.id)).abgesagt).toEqual([]);
+    expect((await getParticipationOverview(CLUB, row.id)).zugesagt.map((p) => p.userId)).toContain(m.id);
+    expect((await getParticipationOverview(CLUB, row.id)).abgesagt).toEqual([]);
 
     await expect(setParticipationFor(other, row.id, m.id, "ZUGESAGT")).rejects.toThrow();
   });
@@ -295,17 +300,17 @@ describe("Anwesenheit mit Standard-Zusage", () => {
     const [, b] = await getDb()
       .insert(events)
       .values([
-        { kind: "KEGELABEND" as const, title: "A", startsAt: ago(30) },
-        { kind: "KEGELABEND" as const, title: "B", startsAt: ago(20) },
-        { kind: "KEGELABEND" as const, title: "C", startsAt: ago(10) },
+        { clubId: CLUB, kind: "KEGELABEND" as const, title: "A", startsAt: ago(30) },
+        { clubId: CLUB, kind: "KEGELABEND" as const, title: "B", startsAt: ago(20) },
+        { clubId: CLUB, kind: "KEGELABEND" as const, title: "C", startsAt: ago(10) },
       ])
       .returning({ id: events.id });
     await getDb().insert(eventParticipations).values({ eventId: b.id, userId: m.id, status: "ABGESAGT" });
 
-    expect(await getEveningsAttended(m.id)).toBe(2);
-    expect(await getEveningsAttended(neu.id)).toBe(0);
+    expect(await getEveningsAttended(CLUB, m.id)).toBe(2);
+    expect(await getEveningsAttended(CLUB, neu.id)).toBe(0);
     expect((await listParticipationsOfUser(m.id, { past: true })).map((e) => e.title)).toEqual(["C", "A"]);
-    const att = await getAttendance();
+    const att = await getAttendance(CLUB);
     expect(att.evenings).toBe(3);
     expect(att.members.find((r) => r.userId === m.id)?.attended).toBe(2);
     expect(att.members.find((r) => r.userId === admin.id)?.attended).toBe(3);

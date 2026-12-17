@@ -11,9 +11,9 @@ import { EventCard } from "./event-card";
 
 export async function EventListPage({ user, kind, past, basePath }: { user: SessionUser; kind: EventKind; past: boolean; basePath: string }) {
   const threshold = upcomingThreshold();
-  const events = await listEvents(past ? { kind, to: threshold, order: "desc", limit: 50 } : { kind, from: threshold, limit: 60 });
+  const events = await listEvents(user.clubId, past ? { kind, to: threshold, order: "desc", limit: 50 } : { kind, from: threshold, limit: 60 });
   const ids = events.map((e) => e.id);
-  const [counts, mine] = await Promise.all([getParticipationCounts(ids), getMyParticipation(user.id, ids)]);
+  const [counts, mine] = await Promise.all([getParticipationCounts(user.clubId, ids), getMyParticipation(user.id, ids)]);
   const canManage = hasPermission(user, "events:manage");
   const title = kind === "KEGELABEND" ? "Kegelabende" : "Events";
 

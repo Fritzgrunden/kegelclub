@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { formatEuro } from "@/lib/format";
 import { formatYmd } from "@/lib/dates";
 import type { PenaltyStats } from "@/server/services/penalties";

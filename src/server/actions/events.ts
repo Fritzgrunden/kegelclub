@@ -17,7 +17,7 @@ import {
 } from "@/server/services/events";
 import { storeImage } from "@/server/services/images";
 import { assertCan } from "@/server/auth/guard";
-import { requireActor } from "@/server/auth/session";
+import { clubPath, requireActor } from "@/server/auth/session";
 import { file, optStr, runAction, str } from "./utils";
 
 export async function saveEventAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
@@ -43,7 +43,7 @@ export async function saveEventAction(_prev: ActionResult | null, fd: FormData):
       rsvpDeadlineHours: optStr(fd, "rsvpDeadlineHours") ?? "",
     };
     const image = file(fd, "image");
-    const imageId = image ? await storeImage(image, actor.id) : null;
+    const imageId = image ? await storeImage(image, actor) : null;
     const id = optStr(fd, "id");
 
     if (id) {
@@ -56,7 +56,7 @@ export async function saveEventAction(_prev: ActionResult | null, fd: FormData):
     }
     revalidatePath("/", "layout");
   });
-  if (result.ok && target) redirect(target);
+  if (result.ok && target) redirect(await clubPath(target));
   return result;
 }
 
@@ -68,7 +68,7 @@ export async function deleteEventAction(fd: FormData): Promise<ActionResult> {
     back = str(fd, "kind") === "EVENT" ? "/events" : "/kegelabende";
     revalidatePath("/", "layout");
   });
-  if (result.ok) redirect(back);
+  if (result.ok) redirect(await clubPath(back));
   return result;
 }
 

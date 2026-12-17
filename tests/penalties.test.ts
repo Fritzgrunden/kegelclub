@@ -17,9 +17,14 @@ import {
 import { getDb } from "@/server/db/client";
 import { events } from "@/server/db/schema";
 import { addDaysYmd, toYmd, zonedToUtc } from "@/lib/dates";
-import { createTestUser, truncateAll } from "./helpers";
+import { createTestUser, truncateAll, defaultClubId } from "./helpers";
 
-beforeEach(truncateAll);
+let CLUB = "";
+
+beforeEach(async () => {
+  await truncateAll();
+  CLUB = await defaultClubId();
+});
 
 async function setup() {
   const kassenwart = await createTestUser({ roles: ["KASSENWART"] });
@@ -141,7 +146,7 @@ describe("Strafen", () => {
 
 describe("Schnellerfassung & Kassieren", () => {
   async function addEvent(kind: "KEGELABEND" | "EVENT", startsAt: Date, status: "GEPLANT" | "ABGESAGT" = "GEPLANT") {
-    const [e] = await getDb().insert(events).values({ kind, title: kind, startsAt, status }).returning({ id: events.id });
+    const [e] = await getDb().insert(events).values({ clubId: CLUB, kind, title: kind, startsAt, status }).returning({ id: events.id });
     return e.id;
   }
 
@@ -187,12 +192,12 @@ describe("Schnellerfassung & Kassieren", () => {
     await createQuickCustomPenalty(kassenwart, peter.id, "Bier verschüttet", 150);
     let [p] = await listPenalties(kassenwart, { userId: peter.id });
     expect(p).toMatchObject({ label: "Bier verschüttet", amountCents: 150, date: toYmd(new Date()) });
-    expect((await listPenaltyTypes()).map((t) => t.name)).not.toContain("Bier verschüttet");
+    expect((await listPenaltyTypes(CLUB)).map((t) => t.name)).not.toContain("Bier verschüttet");
 
     await createQuickCustomPenalty(kassenwart, peter.id, "Glas umgeworfen", 300, true);
     [p] = await listPenalties(kassenwart, { userId: peter.id });
     expect(p).toMatchObject({ label: "Glas umgeworfen", amountCents: 300 });
-    expect((await listPenaltyTypes()).find((t) => t.name === "Glas umgeworfen")?.amountCents).toBe(300);
+    expect((await listPenaltyTypes(CLUB)).find((t) => t.name === "Glas umgeworfen")?.amountCents).toBe(300);
 
     await expect(createQuickCustomPenalty(kassenwart, peter.id, "  ", 100)).rejects.toMatchObject({ code: "VALIDATION" });
     await expect(createQuickCustomPenalty(admin, peter.id, "X", 100)).rejects.toMatchObject({ code: "FORBIDDEN" });

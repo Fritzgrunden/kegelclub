@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { passwordResetTokens, profiles, sessions, userRoles, users, type Role } from "@/server/db/schema";
+import { clubs, passwordResetTokens, profiles, sessions, userRoles, users, type Role } from "@/server/db/schema";
 import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { displayName } from "@/lib/format";
 import { isPermission, MEMBER_ROLE } from "@/lib/permissions";
@@ -27,7 +27,7 @@ const REGISTER_LIMIT = { attempts: 5, windowMs: 60 * 60 * 1000 };
  * Neue Konten starten mit Status AUSSTEHEND und müssen von einem Admin freigeschaltet werden.
  * So kann sich niemand Fremdes Zugang zu den Vereinsdaten verschaffen.
  */
-export async function registerUser(raw: unknown, clientKey = "unknown") {
+export async function registerUser(clubId: string, raw: unknown, clientKey = "unknown") {
   const parsed = registerSchema.safeParse(raw);
   if (!parsed.success) throw new AppError("Bitte die markierten Felder prüfen.", "VALIDATION", zodFieldErrors(parsed.error));
   const input = parsed.data;
@@ -36,7 +36,7 @@ export async function registerUser(raw: unknown, clientKey = "unknown") {
     throw new AppError("Zu viele Registrierungen. Bitte später erneut versuchen.", "RATE_LIMIT");
   }
 
-  const existing = await db.query.users.findFirst({ where: eq(users.email, input.email), columns: { id: true } });
+  const existing = await db.query.users.findFirst({ where: and(eq(users.clubId, clubId), eq(users.email, input.email)), columns: { id: true } });
   if (existing) {
     throw new AppError("Für diese E-Mail-Adresse existiert bereits ein Konto.", "CONFLICT", {
       email: "Diese E-Mail-Adresse ist bereits registriert.",
@@ -47,7 +47,7 @@ export async function registerUser(raw: unknown, clientKey = "unknown") {
   return db.transaction(async (tx) => {
     const [user] = await tx
       .insert(users)
-      .values({ email: input.email, passwordHash, status: "AUSSTEHEND" })
+      .values({ clubId, email: input.email, passwordHash, status: "AUSSTEHEND" })
       .returning({ id: users.id, status: users.status });
     await tx.insert(profiles).values({
       userId: user.id,
@@ -57,23 +57,23 @@ export async function registerUser(raw: unknown, clientKey = "unknown") {
       birthday: input.birthday,
       phone: input.phone,
     });
-    await tx.insert(userRoles).values({ userId: user.id, role: MEMBER_ROLE });
+    await tx.insert(userRoles).values({ userId: user.id, clubId, role: MEMBER_ROLE });
     return user;
   });
 }
 
 /* ───────────── Login / Sessions ───────────── */
 
-export async function authenticate(rawEmail: string, password: string, clientKey = "unknown") {
+export async function authenticate(clubId: string, rawEmail: string, password: string, clientKey = "unknown") {
   const emailParse = emailSchema.safeParse(rawEmail);
   const email = emailParse.success ? emailParse.data : rawEmail.toLowerCase().trim();
-  const limitKey = `login:${clientKey}:${email}`;
+  const limitKey = `login:${clubId}:${clientKey}:${email}`;
 
   if (!(await consumeRateLimit(limitKey, LOGIN_LIMIT.attempts, LOGIN_LIMIT.windowMs))) {
     throw new AppError("Zu viele Anmeldeversuche. Bitte in 15 Minuten erneut versuchen.", "RATE_LIMIT");
   }
 
-  const user = await db.query.users.findFirst({ where: eq(users.email, email) });
+  const user = await db.query.users.findFirst({ where: and(eq(users.clubId, clubId), eq(users.email, email)) });
   const valid = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
   if (!user || !valid) throw new AppError("E-Mail oder Passwort ist falsch.", "UNAUTHORIZED");
 
@@ -98,6 +98,7 @@ export async function getUserBySessionToken(token: string): Promise<SessionUser 
   const row = await db
     .select({
       id: users.id,
+      clubId: users.clubId,
       email: users.email,
       status: users.status,
       firstName: profiles.firstName,
@@ -125,6 +126,7 @@ export async function getUserBySessionToken(token: string): Promise<SessionUser 
 
   return {
     id: s.id,
+    clubId: s.clubId,
     email: s.email,
     status: s.status,
     roles: s.roles,
@@ -148,16 +150,16 @@ export async function deleteSession(token: string) {
  * Antwortet nach außen immer gleich – unabhängig davon, ob die E-Mail existiert.
  * Gibt das Token nur intern zurück (für Tests); der Aufrufer darf es nie an den Client weitergeben.
  */
-export async function requestPasswordReset(rawEmail: string, clientKey = "unknown"): Promise<string | null> {
+export async function requestPasswordReset(club: { id: string; slug: string }, rawEmail: string, clientKey = "unknown"): Promise<string | null> {
   const parsed = emailSchema.safeParse(rawEmail);
   if (!parsed.success) throw new AppError("Bitte eine gültige E-Mail-Adresse angeben.");
   const email = parsed.data;
 
-  if (!(await consumeRateLimit(`reset:${clientKey}:${email}`, RESET_LIMIT.attempts, RESET_LIMIT.windowMs))) {
+  if (!(await consumeRateLimit(`reset:${club.id}:${clientKey}:${email}`, RESET_LIMIT.attempts, RESET_LIMIT.windowMs))) {
     throw new AppError("Zu viele Anfragen. Bitte später erneut versuchen.", "RATE_LIMIT");
   }
 
-  const user = await db.query.users.findFirst({ where: eq(users.email, email) });
+  const user = await db.query.users.findFirst({ where: and(eq(users.clubId, club.id), eq(users.email, email)) });
   if (!user || user.status === "INAKTIV") return null;
 
   const token = await createResetToken(user.id, RESET_TOKEN_TTL_MS);
@@ -166,7 +168,7 @@ export async function requestPasswordReset(rawEmail: string, clientKey = "unknow
     subject: "Passwort zurücksetzen",
     text:
       `Hallo,\n\nüber folgenden Link kannst du ein neues Passwort für den Kegelclub festlegen:\n\n` +
-      `${resetUrl(token)}\n\n` +
+      `${resetUrl(club.slug, token)}\n\n` +
       `Der Link ist 60 Minuten gültig. Falls du das nicht angefordert hast, ignoriere diese E-Mail einfach.\n`,
   });
   return token;
@@ -180,7 +182,10 @@ export async function requestPasswordReset(rawEmail: string, clientKey = "unknow
 export async function createAdminResetLink(actor: Actor, userId: string, origin?: string): Promise<string> {
   assertCan(actor, "members:manage");
   if (actor.id === userId) throw new AppError("Dein eigenes Passwort änderst du im Profil.");
-  const user = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, status: true } });
+  const user = await db.query.users.findFirst({
+    where: and(eq(users.id, userId), eq(users.clubId, actor.clubId)),
+    columns: { id: true, status: true },
+  });
   if (!user) throw new NotFoundError("Mitglied nicht gefunden.");
   if (user.status !== "AKTIV" && user.status !== "PASSIV") {
     throw new AppError("Nur für freigeschaltete, nicht gesperrte Mitglieder möglich.");
@@ -189,7 +194,9 @@ export async function createAdminResetLink(actor: Actor, userId: string, origin?
   if (targetPermissions.some((p) => !actor.permissions.includes(p))) {
     throw new ForbiddenError("Dieses Mitglied hat Rechte, die du nicht hast – das kann nur ein Admin.");
   }
-  return resetUrl(await createResetToken(userId, ADMIN_RESET_TOKEN_TTL_MS), origin);
+  const club = await db.query.clubs.findFirst({ where: eq(clubs.id, actor.clubId), columns: { slug: true } });
+  if (!club) throw new NotFoundError("Club nicht gefunden.");
+  return resetUrl(club.slug, await createResetToken(userId, ADMIN_RESET_TOKEN_TTL_MS), origin);
 }
 
 async function createResetToken(userId: string, ttlMs: number) {
@@ -198,12 +205,13 @@ async function createResetToken(userId: string, ttlMs: number) {
   return token;
 }
 
-function resetUrl(token: string, origin?: string) {
+function resetUrl(clubSlug: string, token: string, origin?: string) {
   const appUrl = (origin ?? process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  return `${appUrl}/passwort-zuruecksetzen?token=${token}`;
+  return `${appUrl}/${clubSlug}/passwort-zuruecksetzen?token=${token}`;
 }
 
-export async function resetPassword(token: string, newPassword: string) {
+/** clubId: Club der Seite, auf der der Link geöffnet wurde – Links eines anderen Clubs gelten dort nicht. */
+export async function resetPassword(clubId: string, token: string, newPassword: string) {
   const pw = passwordSchema.safeParse(newPassword);
   if (!pw.success) throw new AppError(pw.error.issues[0].message, "VALIDATION", { password: pw.error.issues[0].message });
 
@@ -214,7 +222,8 @@ export async function resetPassword(token: string, newPassword: string) {
       gt(passwordResetTokens.expiresAt, new Date()),
     ),
   });
-  if (!record) throw new AppError("Der Link ist ungültig oder abgelaufen. Bitte fordere einen neuen an.");
+  const owner = record && (await db.query.users.findFirst({ where: eq(users.id, record.userId), columns: { clubId: true } }));
+  if (!record || owner?.clubId !== clubId) throw new AppError("Der Link ist ungültig oder abgelaufen. Bitte fordere einen neuen an.");
 
   const passwordHash = await hashPassword(pw.data);
   await db.transaction(async (tx) => {

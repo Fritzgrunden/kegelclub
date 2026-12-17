@@ -18,7 +18,7 @@ import {
   updatePenalty,
 } from "@/server/services/penalties";
 import { notifyPenaltyCreated } from "@/server/services/notifications";
-import { requireActor } from "@/server/auth/session";
+import { clubPath, requireActor } from "@/server/auth/session";
 import { optStr, runAction, str } from "./utils";
 
 function euroField(fd: FormData, key: string, required: boolean): number | null {
@@ -61,7 +61,7 @@ export async function savePenaltyAction(_prev: ActionResult | null, fd: FormData
     revalidatePath("/", "layout");
     return "Strafe eingetragen.";
   });
-  if (result.ok && !again) redirect("/strafen?gespeichert=1");
+  if (result.ok && !again) redirect(await clubPath("/strafen?gespeichert=1"));
   return result;
 }
 

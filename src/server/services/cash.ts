@@ -6,6 +6,7 @@ import { AppError, NotFoundError } from "@/lib/errors";
 import { displayName } from "@/lib/format";
 import { cashEntrySchema, zodFieldErrors } from "@/lib/validation";
 import { assertCan } from "@/server/auth/guard";
+import { requireUserInClub } from "./scope";
 import type { Actor } from "@/server/auth/types";
 
 /*
@@ -90,17 +91,23 @@ export async function createCashEntry(actor: Actor, raw: unknown) {
   if (!parsed.success) throw new AppError("Bitte die markierten Felder prüfen.", "VALIDATION", zodFieldErrors(parsed.error));
   const input = parsed.data;
   if (input.paidByUserId) {
-    const member = await db.query.users.findFirst({ where: eq(users.id, input.paidByUserId), columns: { id: true } });
+    const member = await db.query.users.findFirst({
+      where: and(eq(users.id, input.paidByUserId), eq(users.clubId, actor.clubId)),
+      columns: { id: true },
+    });
     if (!member) throw new AppError("Mitglied nicht gefunden.", "VALIDATION", { paidByUserId: "Unbekanntes Mitglied." });
   }
-  const [row] = await db.insert(cashEntries).values({ ...input, createdById: actor.id }).returning({ id: cashEntries.id });
+  const [row] = await db.insert(cashEntries).values({ ...input, clubId: actor.clubId, createdById: actor.id }).returning({ id: cashEntries.id });
   if (input.paidByUserId) await settleCredit(input.paidByUserId);
   return row.id;
 }
 
 export async function deleteCashEntry(actor: Actor, id: string) {
   assertCan(actor, "cash:manage", MANAGE_ONLY);
-  const [row] = await db.delete(cashEntries).where(eq(cashEntries.id, id)).returning({ paidByUserId: cashEntries.paidByUserId });
+  const [row] = await db
+    .delete(cashEntries)
+    .where(and(eq(cashEntries.id, id), eq(cashEntries.clubId, actor.clubId)))
+    .returning({ paidByUserId: cashEntries.paidByUserId });
   if (!row) throw new NotFoundError("Eintrag nicht gefunden.");
   if (row.paidByUserId) await settleCredit(row.paidByUserId);
 }
@@ -120,10 +127,10 @@ export async function getCashSummary(actor: Actor): Promise<CashSummary> {
   assertCan(actor, "cash:view");
   const [row] = await db
     .select({
-      penalties: sql<number>`coalesce((select sum(${penalties.amountCents} - ${penalties.creditCents}) from ${penalties} where ${penalties.paidAt} is not null), 0)::int`,
-      income: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.kind} = 'EINNAHME'), 0)::int`,
-      expense: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.kind} = 'AUSGABE' and ${cashEntries.paidByUserId} is null), 0)::int`,
-      advanced: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.kind} = 'AUSGABE' and ${cashEntries.paidByUserId} is not null), 0)::int`,
+      penalties: sql<number>`coalesce((select sum(${penalties.amountCents} - ${penalties.creditCents}) from ${penalties} where ${penalties.clubId} = ${actor.clubId} and ${penalties.paidAt} is not null), 0)::int`,
+      income: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.clubId} = ${actor.clubId} and ${cashEntries.kind} = 'EINNAHME'), 0)::int`,
+      expense: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.clubId} = ${actor.clubId} and ${cashEntries.kind} = 'AUSGABE' and ${cashEntries.paidByUserId} is null), 0)::int`,
+      advanced: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.clubId} = ${actor.clubId} and ${cashEntries.kind} = 'AUSGABE' and ${cashEntries.paidByUserId} is not null), 0)::int`,
     })
     .from(sql`(select 1) as one`);
   const s = { penaltiesCents: Number(row.penalties), incomeCents: Number(row.income), expenseCents: Number(row.expense) };
@@ -156,6 +163,7 @@ export async function listCashEntries(actor: Actor, limit = 200): Promise<CashEn
     })
     .from(cashEntries)
     .leftJoin(profiles, eq(profiles.userId, cashEntries.paidByUserId))
+    .where(eq(cashEntries.clubId, actor.clubId))
     .orderBy(desc(cashEntries.date), desc(cashEntries.createdAt))
     .limit(limit);
   return rows.map(({ firstName, lastName, nickname, ...r }) => ({
@@ -167,6 +175,7 @@ export async function listCashEntries(actor: Actor, limit = 200): Promise<CashEn
 /** Auslagen eines Mitglieds und sein noch freies Guthaben – für die Mitgliederseite. */
 export async function getAdvancesOfUser(actor: Actor, userId: string, limit = 10) {
   if (actor.id !== userId) assertCan(actor, "cash:view");
+  await requireUserInClub(actor.clubId, userId);
   const [entries, credit] = await Promise.all([
     db
       .select({ id: cashEntries.id, amountCents: cashEntries.amountCents, description: cashEntries.description, date: cashEntries.date })
@@ -192,7 +201,7 @@ export async function listCredits(actor: Actor) {
     })
     .from(cashEntries)
     .innerJoin(profiles, eq(profiles.userId, cashEntries.paidByUserId))
-    .where(and(isNotNull(cashEntries.paidByUserId), eq(cashEntries.kind, "AUSGABE")))
+    .where(and(eq(cashEntries.clubId, actor.clubId), isNotNull(cashEntries.paidByUserId), eq(cashEntries.kind, "AUSGABE")))
     .groupBy(cashEntries.paidByUserId, profiles.firstName, profiles.lastName, profiles.nickname);
   return rows
     .map((r) => ({ userId: r.userId!, displayName: displayName(r), creditCents: Number(r.credit) }))

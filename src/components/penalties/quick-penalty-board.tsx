@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { CircleCheck, PenLine, Plus, Undo2, X } from "lucide-react";
 import { deletePenaltyAction, quickPenaltyAction } from "@/server/actions/penalties";
 import { Avatar } from "@/components/ui/avatar";

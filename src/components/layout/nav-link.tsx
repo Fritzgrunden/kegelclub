@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useClubSlug } from "@/components/ui/link";
+import { withoutClub } from "@/lib/club-routes";
 import { usePathname } from "next/navigation";
 import {
   CalendarDays, CircleDot, CircleUser, Ellipsis, Gavel, House, PartyPopper, Settings, Trophy, Users, Wallet,
@@ -25,7 +26,9 @@ function isActive(pathname: string, href: string, aliases: Record<string, string
 }
 
 export function SidebarLink({ href, label, icon }: { href: string; label: string; icon: IconName }) {
-  const pathname = usePathname();
+  const slug = useClubSlug();
+  const fullPath = usePathname();
+  const pathname = slug ? withoutClub(slug, fullPath) : fullPath;
   const active = isActive(pathname, href, { "/kegelabende": TAB_ALIASES["/kegelabende"] });
   const Icon = ICONS[icon];
   return (
@@ -44,7 +47,9 @@ export function SidebarLink({ href, label, icon }: { href: string; label: string
 }
 
 export function TabLink({ href, label, icon }: { href: string; label: string; icon: IconName }) {
-  const pathname = usePathname();
+  const slug = useClubSlug();
+  const fullPath = usePathname();
+  const pathname = slug ? withoutClub(slug, fullPath) : fullPath;
   const active = isActive(pathname, href, TAB_ALIASES);
   const Icon = ICONS[icon];
   return (

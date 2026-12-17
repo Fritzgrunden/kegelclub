@@ -6,7 +6,7 @@ import { addDaysYmd, toYmd, zonedToUtc } from "@/lib/dates";
 import { createPenalty, savePenaltyType } from "@/server/services/penalties";
 import { notifyNewRegistration, notifyPenaltyCreated, sendEventReminders } from "@/server/services/notifications";
 import { removeSubscription, saveSubscription, sendPushToUsers, setPushSenderForTests } from "@/server/services/push";
-import { createTestUser, truncateAll } from "./helpers";
+import { createTestUser, defaultClubId, truncateAll } from "./helpers";
 
 interface Sent {
   endpoint: string;
@@ -14,10 +14,12 @@ interface Sent {
 }
 
 let sent: Sent[] = [];
+let CLUB = "";
 let responseStatus = 201;
 
 beforeEach(async () => {
   await truncateAll();
+  CLUB = await defaultClubId();
   sent = [];
   responseStatus = 201;
   setPushSenderForTests(async (sub, payload) => {
@@ -97,7 +99,7 @@ describe("Benachrichtigungen", () => {
 
     expect(sent).toHaveLength(1);
     expect(sent[0].endpoint).toBe(adminDevice);
-    expect(sent[0].payload).toMatchObject({ title: "Neue Registrierung", url: "/verwaltung" });
+    expect(sent[0].payload).toMatchObject({ title: "Neue Registrierung", url: "/kc-kugelschaden/verwaltung" });
     expect(sent[0].payload.body).toContain("Neuling");
   });
 
@@ -121,7 +123,7 @@ describe("Benachrichtigungen", () => {
 
     expect(sent).toHaveLength(1);
     expect(sent[0].endpoint).toBe(peterDevice);
-    expect(sent[0].payload).toMatchObject({ title: "Neue Strafe", url: "/strafen" });
+    expect(sent[0].payload).toMatchObject({ title: "Neue Strafe", url: "/kc-kugelschaden/strafen" });
     expect(sent[0].payload.body).toMatch(/^Pumpe: 0,50\s€$/);
   });
 
@@ -151,6 +153,7 @@ describe("Erinnerung am Vortag", () => {
     const [row] = await getDb()
       .insert(events)
       .values({
+        clubId: CLUB,
         kind: "KEGELABEND",
         title: "Kegelabend",
         location: "Zur Kugel",
@@ -179,7 +182,7 @@ describe("Erinnerung am Vortag", () => {
     expect(sent.map((s) => s.endpoint).sort()).toEqual([eOhne, eZugesagt].sort());
     expect(sent[0].payload.title).toBe("Morgen: Kegelabend");
     expect(sent[0].payload.body).toMatch(/19:00 Uhr · Zur Kugel – du bist dabei\. Falls nicht, sag bitte ab \(bis .*07:00 Uhr\)\./);
-    expect(sent[0].payload.url).toBe(`/termine/${eventId}`);
+    expect(sent[0].payload.url).toBe(`/kc-kugelschaden/termine/${eventId}`);
 
     sent = [];
     await sendEventReminders(runAt);
@@ -193,7 +196,7 @@ describe("Erinnerung am Vortag", () => {
     await tomorrowEvening(48);
     const cancelled = await tomorrowEvening(null, "20:00");
     await setEventStatus(admin, cancelled, "ABGESAGT");
-    await getDb().insert(events).values({ kind: "KEGELABEND", title: "Später", startsAt: zonedToUtc(addDaysYmd(toYmd(runAt), 2), "19:00") });
+    await getDb().insert(events).values({ clubId: CLUB, kind: "KEGELABEND", title: "Später", startsAt: zonedToUtc(addDaysYmd(toYmd(runAt), 2), "19:00") });
 
     await sendEventReminders(runAt);
     expect(sent).toHaveLength(0);

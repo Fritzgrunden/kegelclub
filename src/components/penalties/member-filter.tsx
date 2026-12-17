@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { inputClass } from "@/components/ui/fields";
 import { cn } from "@/components/ui/cn";
+import { useClubHref } from "@/components/ui/link";
 
 /** Auswahl eines Mitglieds als Filter; wechselt sofort die URL (ohne extra „Filtern“-Knopf). */
 export function MemberFilter({
@@ -18,13 +19,14 @@ export function MemberFilter({
   className?: string;
 }) {
   const router = useRouter();
+  const toClub = useClubHref();
   return (
     <select
       aria-label="Nach Mitglied filtern"
       value={value}
       onChange={(e) => {
         const sep = baseHref.includes("?") ? "&" : "?";
-        router.push(e.target.value ? `${baseHref}${sep}mitglied=${e.target.value}` : baseHref, { scroll: false });
+        router.push(toClub(e.target.value ? `${baseHref}${sep}mitglied=${e.target.value}` : baseHref), { scroll: false });
       }}
       className={cn(inputClass, "appearance-none", className)}
     >

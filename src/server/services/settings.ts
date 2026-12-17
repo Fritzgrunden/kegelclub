@@ -2,7 +2,8 @@ import "server-only";
 import { cache } from "react";
 import { z } from "zod";
 import { db } from "@/server/db";
-import { settings } from "@/server/db/schema";
+import { and, eq, ne } from "drizzle-orm";
+import { clubs, settings } from "@/server/db/schema";
 import { AppError } from "@/lib/errors";
 import { zodFieldErrors } from "@/lib/validation";
 import { MAX_RSVP_DEADLINE_HOURS } from "@/lib/rsvp";
@@ -22,26 +23,34 @@ export const settingsSchema = z.object({
 
 export type AppSettings = z.infer<typeof settingsSchema>;
 
-const DEFAULTS: AppSettings = {
-  clubName: process.env.CLUB_NAME || "Kegelclub",
+const DEFAULTS: Omit<AppSettings, "clubName"> = {
   defaultLocation: "",
   defaultTime: "19:00",
   defaultRsvpDeadlineHours: "",
 };
 
-export const getSettings = cache(async (): Promise<AppSettings> => {
-  const rows = await db.select().from(settings);
+/** Einstellungen eines Clubs; der Vereinsname steht in der Tabelle `clubs`. */
+export const getSettings = cache(async (clubId: string): Promise<AppSettings> => {
+  const [rows, club] = await Promise.all([
+    db.select().from(settings).where(and(eq(settings.clubId, clubId), ne(settings.key, "clubName"))),
+    db.query.clubs.findFirst({ where: eq(clubs.id, clubId), columns: { name: true } }),
+  ]);
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  return { ...DEFAULTS, ...map } as AppSettings;
+  return { ...DEFAULTS, ...map, clubName: club?.name ?? "Kegelclub" } as AppSettings;
 });
 
 export async function updateSettings(actor: Actor, raw: unknown) {
   assertCan(actor, "settings:manage");
   const parsed = settingsSchema.safeParse(raw);
   if (!parsed.success) throw new AppError("Bitte die markierten Felder prüfen.", "VALIDATION", zodFieldErrors(parsed.error));
+  const { clubName, ...rest } = parsed.data;
   await db.transaction(async (tx) => {
-    for (const [key, value] of Object.entries(parsed.data)) {
-      await tx.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+    await tx.update(clubs).set({ name: clubName }).where(eq(clubs.id, actor.clubId));
+    for (const [key, value] of Object.entries(rest)) {
+      await tx
+        .insert(settings)
+        .values({ clubId: actor.clubId, key, value })
+        .onConflictDoUpdate({ target: [settings.clubId, settings.key], set: { value } });
     }
   });
 }

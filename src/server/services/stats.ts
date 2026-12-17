@@ -7,8 +7,9 @@ import { displayName } from "@/lib/format";
 import { zonedToUtc } from "@/lib/dates";
 
 /** Vergangene, nicht abgesagte Kegelabende – optional für ein Jahr. */
-function pastEvenings(year?: number) {
+function pastEvenings(clubId: string, year?: number) {
   return [
+    eq(events.clubId, clubId),
     eq(events.kind, "KEGELABEND"),
     lt(events.startsAt, new Date()),
     sql`${events.status} <> 'ABGESAGT'`,
@@ -28,10 +29,10 @@ export interface AttendanceRow {
 }
 
 /** Anwesenheit: Wer war bei wie vielen Kegelabenden dabei (Zusage zählt – ohne Absage gilt man als zugesagt)? */
-export async function getAttendance(year?: number): Promise<{ evenings: number; members: AttendanceRow[] }> {
+export async function getAttendance(clubId: string, year?: number): Promise<{ evenings: number; members: AttendanceRow[] }> {
   const attended = sql<number>`count(${events.id})::int`;
   const [[{ evenings }], rows] = await Promise.all([
-    db.select({ evenings: sql<number>`count(*)::int` }).from(events).where(and(...pastEvenings(year))),
+    db.select({ evenings: sql<number>`count(*)::int` }).from(events).where(and(...pastEvenings(clubId, year))),
     db
       .select({
         userId: users.id,
@@ -43,8 +44,8 @@ export async function getAttendance(year?: number): Promise<{ evenings: number; 
       })
       .from(users)
       .innerJoin(profiles, eq(profiles.userId, users.id))
-      .leftJoin(events, and(...pastEvenings(year), participatesSql(users.id, events.id, events.startsAt)))
-      .where(inArray(users.status, ["AKTIV", "PASSIV"]))
+      .leftJoin(events, and(...pastEvenings(clubId, year), participatesSql(users.id, events.id, events.startsAt, events.clubId)))
+      .where(and(eq(users.clubId, clubId), inArray(users.status, ["AKTIV", "PASSIV"])))
       .groupBy(users.id, profiles.firstName, profiles.lastName, profiles.nickname, profiles.avatarImageId)
       .orderBy(desc(attended), profiles.firstName),
   ]);
@@ -64,10 +65,10 @@ export async function getAttendance(year?: number): Promise<{ evenings: number; 
 }
 
 /** Anzahl besuchter Kegelabende eines Mitglieds. */
-export async function getEveningsAttended(userId: string, year?: number) {
+export async function getEveningsAttended(clubId: string, userId: string, year?: number) {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(events)
-    .where(and(participatesSql(userId, events.id, events.startsAt), ...pastEvenings(year)));
+    .where(and(participatesSql(userId, events.id, events.startsAt, events.clubId), ...pastEvenings(clubId, year)));
   return Number(row?.n ?? 0);
 }

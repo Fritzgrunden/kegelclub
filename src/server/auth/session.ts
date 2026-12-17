@@ -1,50 +1,98 @@
 import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { hasPermission, type Permission } from "@/lib/permissions";
 import { ForbiddenError } from "@/lib/errors";
+import { CLUB_HEADER, withClub } from "@/lib/club-routes";
+import type { Club } from "@/server/db/schema";
 import { getUserBySessionToken } from "@/server/services/auth";
+import { getClubBySlug } from "@/server/services/clubs";
 import type { SessionUser } from "./types";
 
-export const SESSION_COOKIE = "kc_session";
+/** Sitzungs-Cookie von vor der Umstellung auf mehrere Clubs – wird noch gelesen, aber nicht mehr gesetzt. */
+const LEGACY_SESSION_COOKIE = "kc_session";
 
-export async function setSessionCookie(token: string, expiresAt: Date) {
-  (await cookies()).set(SESSION_COOKIE, token, {
+/** Ein Cookie pro Club: Wer in zwei Clubs ein Konto hat, bleibt in beiden angemeldet. */
+export const sessionCookieName = (clubId: string) => `kc_session_${clubId}`;
+
+/* ───────────── Club der Anfrage ───────────── */
+
+/** Club aus der Adresse (`/<slug>/…`); die Middleware legt den Slug im Header ab. */
+export const getCurrentClub = cache(async (): Promise<Club | null> => {
+  const slug = (await headers()).get(CLUB_HEADER);
+  if (!slug) return null;
+  return getClubBySlug(slug);
+});
+
+/** Für Seiten und Actions innerhalb eines Clubs: unbekannter Club → 404. */
+export async function requireClub(): Promise<Club> {
+  const club = await getCurrentClub();
+  if (!club) notFound();
+  return club;
+}
+
+/** App-interner Pfad im aktuellen Club, z. B. "/strafen" → "/kc-kugelschaden/strafen". */
+export async function clubPath(path: string) {
+  const slug = (await headers()).get(CLUB_HEADER);
+  return slug ? withClub(slug, path) : path;
+}
+
+/* ───────────── Sitzung ───────────── */
+
+export async function setSessionCookie(clubId: string, token: string, expiresAt: Date) {
+  const jar = await cookies();
+  jar.set(sessionCookieName(clubId), token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     expires: expiresAt,
   });
+  jar.delete(LEGACY_SESSION_COOKIE);
 }
 
-export async function clearSessionCookie() {
-  (await cookies()).delete(SESSION_COOKIE);
+export async function clearSessionCookie(clubId: string) {
+  const jar = await cookies();
+  jar.delete(sessionCookieName(clubId));
+  jar.delete(LEGACY_SESSION_COOKIE);
 }
 
-export async function getSessionToken() {
-  return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+/** Sitzungs-Token für einen Club (bzw. das alte, clubunabhängige Cookie). */
+export async function getSessionToken(clubId: string) {
+  const jar = await cookies();
+  return jar.get(sessionCookieName(clubId))?.value ?? jar.get(LEGACY_SESSION_COOKIE)?.value ?? null;
 }
 
-/** Aktueller Benutzer (pro Request gecacht). */
-export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
-  const token = await getSessionToken();
+/** Angemeldeter Benutzer eines bestimmten Clubs – Konten anderer Clubs zählen nicht. */
+export async function getUserForClub(club: Pick<Club, "id" | "status">): Promise<SessionUser | null> {
+  if (club.status !== "AKTIV") return null;
+  const token = await getSessionToken(club.id);
   if (!token) return null;
-  return getUserBySessionToken(token);
+  const user = await getUserBySessionToken(token);
+  return user && user.clubId === club.id ? user : null;
+}
+
+/** Aktueller Benutzer im Club der Adresse (pro Request gecacht). */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const club = await getCurrentClub();
+  return club ? getUserForClub(club) : null;
 });
 
 /** Für Seiten: leitet ohne Login zur Anmeldung weiter. */
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) {
+    await requireClub();
+    redirect(await clubPath("/login"));
+  }
   return user;
 }
 
 /** Für Seiten: zeigt die Berechtigungsfehlerseite. */
 export async function requirePermission(permission: Permission): Promise<SessionUser> {
   const user = await requireUser();
-  if (!hasPermission(user, permission)) redirect("/kein-zugriff");
+  if (!hasPermission(user, permission)) redirect(await clubPath("/kein-zugriff"));
   return user;
 }
 

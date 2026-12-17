@@ -3,6 +3,8 @@ import type { Role, UserStatus } from "@/server/db/schema";
 
 export interface SessionUser {
   id: string;
+  /** Club, zu dem das Konto gehört – alle Daten werden darauf eingeschränkt. */
+  clubId: string;
   email: string;
   status: UserStatus;
   roles: Role[];
@@ -16,5 +18,5 @@ export interface SessionUser {
   sessionId: string;
 }
 
-/** Wer eine Aktion ausführt – reicht für Berechtigungsprüfungen im Service-Layer. */
-export type Actor = Pick<SessionUser, "id" | "permissions">;
+/** Wer eine Aktion ausführt – reicht für Berechtigungsprüfungen und die Club-Trennung im Service-Layer. */
+export type Actor = Pick<SessionUser, "id" | "permissions" | "clubId">;

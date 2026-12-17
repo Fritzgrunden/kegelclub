@@ -4,9 +4,14 @@ import { deleteRole, listRoles, loadPermissions, saveRole } from "@/server/servi
 import { getMember, setUserRoles } from "@/server/services/users";
 import { createEvent } from "@/server/services/events";
 import { createSession, getUserBySessionToken } from "@/server/services/auth";
-import { createTestUser, truncateAll } from "./helpers";
+import { createTestUser, truncateAll, defaultClubId } from "./helpers";
 
-beforeEach(truncateAll);
+let CLUB = "";
+
+beforeEach(async () => {
+  await truncateAll();
+  CLUB = await defaultClubId();
+});
 
 const eventInput = { kind: "KEGELABEND", title: "Kegelabend", date: "2026-11-06", time: "19:00", recurrence: "KEINE" };
 
@@ -18,15 +23,15 @@ describe("Eigene Rollen", () => {
 
     await expect(createEvent(member, eventInput)).rejects.toMatchObject({ code: "FORBIDDEN" });
     await setUserRoles(admin, member.id, [key]);
-    const planner = { id: member.id, permissions: await loadPermissions(member.id) };
+    const planner = { id: member.id, clubId: member.clubId, permissions: await loadPermissions(member.id) };
     expect(hasPermission(planner, "events:manage")).toBe(true);
     expect(hasPermission(planner, "events:rsvp")).toBe(true); // Basisrechte bleiben
     expect(hasPermission(planner, "members:manage")).toBe(false);
     await expect(createEvent(planner, eventInput)).resolves.toBeTruthy();
 
-    const role = (await listRoles()).find((r) => r.key === key)!;
+    const role = (await listRoles(CLUB)).find((r) => r.key === key)!;
     expect(role).toMatchObject({ name: "Terminplaner", permissions: ["events:manage"], memberCount: 1, isSystem: false });
-    expect((await getMember(member.id))!.roles.map((r) => r.name)).toEqual(["Mitglied", "Terminplaner"]);
+    expect((await getMember(CLUB, member.id))!.roles.map((r) => r.name)).toEqual(["Mitglied", "Terminplaner"]);
   });
 
   it("Sitzung enthält die Rechte aus der Datenbank", async () => {
@@ -68,7 +73,7 @@ describe("Eigene Rollen", () => {
     await setUserRoles(admin, member.id, [key]);
     await deleteRole(admin, key);
     expect(await loadPermissions(member.id)).not.toContain("events:manage");
-    expect((await getMember(member.id))!.roles.map((r) => r.key)).toEqual(["MITGLIED"]);
+    expect((await getMember(CLUB, member.id))!.roles.map((r) => r.key)).toEqual(["MITGLIED"]);
   });
 
   it("doppelte Namen und leere Namen werden abgelehnt", async () => {
@@ -89,6 +94,6 @@ describe("Eigene Rollen", () => {
     const admin = await createTestUser({ roles: ["ADMIN"] });
     const member = await createTestUser();
     await setUserRoles(admin, member.id, ["GIBT_ES_NICHT", "KASSENWART"]);
-    expect((await getMember(member.id))!.roles.map((r) => r.key)).toEqual(["MITGLIED", "KASSENWART"]);
+    expect((await getMember(CLUB, member.id))!.roles.map((r) => r.key)).toEqual(["MITGLIED", "KASSENWART"]);
   });
 });

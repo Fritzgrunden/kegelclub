@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { MapPin, Repeat } from "lucide-react";
 import { formatMonthShort, formatTime, formatWeekdayShort, toZonedParts } from "@/lib/dates";
 import { EVENT_TYPE_LABELS } from "@/lib/format";

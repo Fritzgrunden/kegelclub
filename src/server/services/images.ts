@@ -23,13 +23,14 @@ export function detectImageType(buf: Uint8Array): (typeof ALLOWED_IMAGE_TYPES)[n
   return null;
 }
 
-export async function storeImage(file: File, uploadedById: string): Promise<string> {
+/** Bild gehört dem Club des Hochladenden und wird nur dessen Mitgliedern ausgeliefert. */
+export async function storeImage(file: File, uploader: { id: string; clubId: string }): Promise<string> {
   if (file.size === 0) throw new AppError("Bitte eine Bilddatei auswählen.");
   if (file.size > MAX_IMAGE_BYTES) throw new AppError("Das Bild ist zu groß (maximal 2 MB).");
   const buf = Buffer.from(await file.arrayBuffer());
   const mimeType = detectImageType(buf);
   if (!mimeType) throw new AppError("Nur JPG-, PNG- oder WebP-Bilder sind erlaubt.");
-  const [row] = await db.insert(images).values({ uploadedById, mimeType, data: buf }).returning({ id: images.id });
+  const [row] = await db.insert(images).values({ clubId: uploader.clubId, uploadedById: uploader.id, mimeType, data: buf }).returning({ id: images.id });
   return row.id;
 }
 
