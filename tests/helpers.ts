@@ -73,6 +73,6 @@ export async function truncateAll() {
   await db.update(clubs).set({ accentColor: "messing", logo: null, cashEnabled: true, statsEnabled: true, eventsEnabled: true }).where(eq(clubs.id, clubId));
   await db.execute(sql`
     truncate table cash_entries, push_subscriptions, penalties, penalty_types, event_participations, events, event_series, password_reset_tokens, sessions, rate_limits,
-      user_roles, profiles, images, users, settings restart identity cascade
+      user_roles, profiles, images, users, settings, founding_codes, operator_sessions, operators restart identity cascade
   `);
 }

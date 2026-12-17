@@ -17,6 +17,8 @@
     "admin:create": "tsx --conditions=react-server scripts/create-admin.ts",
     "club:gruendungslink": "tsx --conditions=react-server scripts/gruendungslink.ts",
     "club:gruendungslink:prod": "tsx --conditions=react-server scripts/gruendungslink.ts --prod",
+    "betreiber:link": "tsx --conditions=react-server scripts/betreiber-link.ts",
+    "betreiber:link:prod": "tsx --conditions=react-server scripts/betreiber-link.ts --prod",
     "setup": "npm run db:migrate && npm run db:seed"
   },
   "dependencies": {

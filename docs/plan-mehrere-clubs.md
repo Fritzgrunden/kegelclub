@@ -61,7 +61,9 @@ Gründungslink erzeugen: `npm run club:gruendungslink:prod -- "für Hans"` (einm
   Menü und Startseite.
 - **Handy-App pro Club**: eigener Name, eigenes Symbol, Start direkt im eigenen Club.
 
-## Etappe 4 – Betreiber-Bereich für Fritz
+## Etappe 4 – Betreiber-Bereich für Fritz ✔
+
+Zugang einrichten bzw. Passwort vergessen: `npm run betreiber:link:prod -- betreiber` erzeugt einen Link (48 h, einmal nutzbar), über den man das Passwort selbst im Browser setzt.
 
 - Eigener Zugang `/betreiber`, unabhängig von jedem Club-Konto.
 - Er zeigt die **Liste aller Clubs**: Name, Link, Gründungsdatum, Anzahl Mitglieder, letzte Aktivität.

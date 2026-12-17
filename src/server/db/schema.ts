@@ -401,3 +401,29 @@ export type RsvpStatus = (typeof rsvpEnum.enumValues)[number];
 export type CashEntryKind = (typeof cashEntryKindEnum.enumValues)[number];
 export type ClubStatus = (typeof clubStatusEnum.enumValues)[number];
 export type Club = typeof clubs.$inferSelect;
+
+/* ───────────── Betreiber (Fritz) – unabhängig von allen Clubs ───────────── */
+
+export const operators = pgTable("operators", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Anmeldename, z. B. „betreiber“. */
+  username: text("username").notNull().unique(),
+  /** Leer, bis das Passwort über den Einrichtungslink gesetzt wurde. */
+  passwordHash: text("password_hash"),
+  /** Hash des Einrichtungs-/Zurücksetzen-Links (einmal nutzbar). */
+  setupTokenHash: text("setup_token_hash"),
+  setupExpiresAt: timestamp("setup_expires_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const operatorSessions = pgTable("operator_sessions", {
+  /** SHA-256-Hash des Tokens. */
+  id: text("id").primaryKey(),
+  operatorId: uuid("operator_id")
+    .notNull()
+    .references(() => operators.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
+export type Operator = typeof operators.$inferSelect;

@@ -5,7 +5,7 @@ import { ActionForm } from "@/components/ui/action-form";
 import { Field, Input, SubmitButton } from "@/components/ui/fields";
 import { Alert } from "@/components/ui/alert";
 import { loginAction } from "@/server/actions/auth";
-import { clubPath, getCurrentUser } from "@/server/auth/session";
+import { clubPath, getCurrentUser, requireClub } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Anmelden" };
 
@@ -15,6 +15,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <h1 className="mb-5 text-2xl font-bold">Anmelden</h1>
+      {(await requireClub()).status === "GESPERRT" && <Alert tone="error" className="mb-4">Dieser Club ist zurzeit gesperrt.</Alert>}
       {sp.zurueckgesetzt && <Alert tone="success" className="mb-4">Passwort geändert. Du kannst dich jetzt anmelden.</Alert>}
       <ActionForm action={loginAction} className="flex flex-col gap-4">
         <input type="hidden" name="next" value={sp.next ?? "/"} />

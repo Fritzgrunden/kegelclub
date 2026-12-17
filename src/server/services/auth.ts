@@ -87,6 +87,9 @@ export async function authenticate(clubId: string, rawEmail: string, password: s
   const valid = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
   if (!user || !valid) throw new AppError("E-Mail oder Passwort ist falsch.", "UNAUTHORIZED");
 
+  const club = await db.query.clubs.findFirst({ where: eq(clubs.id, clubId), columns: { status: true } });
+  if (club?.status !== "AKTIV") throw new AppError("Dieser Club ist zurzeit gesperrt.", "FORBIDDEN");
+
   if (user.status === "AUSSTEHEND") {
     throw new AppError("Dein Konto wartet noch auf die Freischaltung durch einen Admin.", "FORBIDDEN");
   }
@@ -209,13 +212,13 @@ export async function createAdminResetLink(actor: Actor, userId: string, origin?
   return resetUrl(club.slug, await createResetToken(userId, ADMIN_RESET_TOKEN_TTL_MS), origin);
 }
 
-async function createResetToken(userId: string, ttlMs: number) {
+export async function createResetToken(userId: string, ttlMs: number) {
   const token = generateToken();
   await db.insert(passwordResetTokens).values({ id: hashToken(token), userId, expiresAt: new Date(Date.now() + ttlMs) });
   return token;
 }
 
-function resetUrl(clubSlug: string, token: string, origin?: string) {
+export function resetUrl(clubSlug: string, token: string, origin?: string) {
   const appUrl = (origin ?? process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
   return `${appUrl}/${clubSlug}/passwort-zuruecksetzen?token=${token}`;
 }
