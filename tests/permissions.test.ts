@@ -18,9 +18,8 @@ describe("Rollen-Rechte-Matrix", () => {
     expect(hasPermission(m, "members:manage")).toBe(false);
   });
 
-  it("Kassenwart verwaltet Strafen und Beiträge, aber keine Termine", async () => {
+  it("Kassenwart verwaltet Strafen, aber keine Termine", async () => {
     const k = await createTestUser({ roles: ["KASSENWART"] });
-    expect(hasPermission(k, "dues:manage")).toBe(true);
     expect(hasPermission(k, "penalties:manage")).toBe(true);
     expect(hasPermission(k, "penalty-catalog:manage")).toBe(true);
     expect(hasPermission(k, "events:manage")).toBe(false);

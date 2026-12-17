@@ -50,7 +50,7 @@ async function main() {
   }
   if (reset) {
     await db.execute(sql`
-      truncate table cash_entries, dues, penalties, penalty_types, event_participations,
+      truncate table cash_entries, penalties, penalty_types, event_participations,
       events, event_series, password_reset_tokens, sessions, rate_limits, user_roles, profiles, images, users, settings cascade`);
   }
 
@@ -70,7 +70,7 @@ async function main() {
   const kassenwart = people[1];
   const active = people.filter((p) => p.status === "AKTIV");
 
-  await updateSettings(admin, { clubName: "Kegelclub Alle Neune (Demo)", defaultLocation: "Gaststätte Zur Goldenen Kugel, Bahn 2", defaultTime: "19:00" });
+  await updateSettings(admin, { clubName: "Kegelclub Alle Neune (Demo)", defaultLocation: "Gaststätte Zur Goldenen Kugel, Bahn 2", defaultTime: "19:00", defaultRsvpDeadlineHours: "" });
 
   console.log("→ Kegelabende (Serie alle 2 Wochen) & Events");
   const today = toYmd(new Date());
@@ -145,6 +145,8 @@ async function main() {
     typeIds.push(await savePenaltyType(kassenwart, null, { name, amountCents: cents, description: description ?? undefined, active: true }));
     void i;
   }
+  // Monatsbeiträge werden als Strafe „Monatsbeitrag“ vergeben (nicht zufällig verteilt)
+  await savePenaltyType(kassenwart, null, { name: "Monatsbeitrag", amountCents: 1000, description: "Beitrag für einen Monat", active: true });
   for (const e of past) {
     for (let i = 0; i < randInt(1, 4); i++) {
       const id = await createPenalty(kassenwart, {

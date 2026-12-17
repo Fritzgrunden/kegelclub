@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { cashEntries, dues, penalties, profiles, users, type CashEntryKind } from "@/server/db/schema";
+import { cashEntries, penalties, profiles, users, type CashEntryKind } from "@/server/db/schema";
 import { AppError, NotFoundError } from "@/lib/errors";
 import { displayName } from "@/lib/format";
 import { cashEntrySchema, zodFieldErrors } from "@/lib/validation";
@@ -10,7 +10,7 @@ import type { Actor } from "@/server/auth/types";
 
 /*
  * Kasse: Der Kassenstand ergibt sich aus allem, was bar hereinkam oder hinausging –
- * bezahlte Strafen und Beiträge, sonstige Einnahmen, Ausgaben aus der Kasse.
+ * bezahlte Strafen (inkl. Monatsbeiträge), sonstige Einnahmen, Ausgaben aus der Kasse.
  *
  * Legt ein Mitglied eine Ausgabe aus eigener Tasche aus (z. B. eine Runde), bleibt der Kassenstand
  * unverändert. Das Mitglied bekommt den Betrag als Guthaben, das automatisch mit seinen offenen
@@ -110,7 +110,6 @@ export async function deleteCashEntry(actor: Actor, id: string) {
 export interface CashSummary {
   balanceCents: number;
   penaltiesCents: number;
-  duesCents: number;
   incomeCents: number;
   expenseCents: number;
   /** Von Mitgliedern ausgelegt und mit Strafen verrechnet – ändert den Kassenstand nicht. */
@@ -122,14 +121,13 @@ export async function getCashSummary(actor: Actor): Promise<CashSummary> {
   const [row] = await db
     .select({
       penalties: sql<number>`coalesce((select sum(${penalties.amountCents} - ${penalties.creditCents}) from ${penalties} where ${penalties.paidAt} is not null), 0)::int`,
-      dues: sql<number>`coalesce((select sum(${dues.amountCents}) from ${dues} where ${dues.paidAt} is not null), 0)::int`,
       income: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.kind} = 'EINNAHME'), 0)::int`,
       expense: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.kind} = 'AUSGABE' and ${cashEntries.paidByUserId} is null), 0)::int`,
       advanced: sql<number>`coalesce((select sum(${cashEntries.amountCents}) from ${cashEntries} where ${cashEntries.kind} = 'AUSGABE' and ${cashEntries.paidByUserId} is not null), 0)::int`,
     })
     .from(sql`(select 1) as one`);
-  const s = { penaltiesCents: Number(row.penalties), duesCents: Number(row.dues), incomeCents: Number(row.income), expenseCents: Number(row.expense) };
-  return { ...s, balanceCents: s.penaltiesCents + s.duesCents + s.incomeCents - s.expenseCents, advancedCents: Number(row.advanced) };
+  const s = { penaltiesCents: Number(row.penalties), incomeCents: Number(row.income), expenseCents: Number(row.expense) };
+  return { ...s, balanceCents: s.penaltiesCents + s.incomeCents - s.expenseCents, advancedCents: Number(row.advanced) };
 }
 
 export interface CashEntryItem {

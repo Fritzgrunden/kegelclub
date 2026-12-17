@@ -78,8 +78,6 @@ export const profiles = pgTable("profiles", {
   birthday: date("birthday", { mode: "string" }),
   phone: text("phone"),
   avatarImageId: uuid("avatar_image_id").references(() => images.id, { onDelete: "set null" }),
-  /** Individueller Monatsbeitrag; null = Standardbeitrag des Vereins. */
-  duesCents: integer("dues_cents"),
   updatedAt: updatedAt(),
 });
 
@@ -282,7 +280,7 @@ export const penalties = pgTable(
 /* ───────────── Kasse ───────────── */
 
 /**
- * Kassenbuch: Einnahmen und Ausgaben, die nicht schon als Strafe oder Beitrag erfasst sind.
+ * Kassenbuch: Einnahmen und Ausgaben, die nicht schon als Strafe erfasst sind (Monatsbeiträge sind Strafen).
  * Eine Ausgabe mit `paidByUserId` hat ein Mitglied aus eigener Tasche ausgelegt: Sie verändert
  * den Kassenstand nicht, sondern wird dem Mitglied als Guthaben gutgeschrieben.
  */
@@ -299,27 +297,6 @@ export const cashEntries = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("cash_entries_date_idx").on(t.date), index("cash_entries_paid_by_idx").on(t.paidByUserId)],
-);
-
-/* ───────────── Monatsbeiträge ───────────── */
-
-/** Beitrag eines Mitglieds für einen Monat. Betrag wird beim Anlegen festgeschrieben. */
-export const dues = pgTable(
-  "dues",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    /** Erster Tag des Monats, z. B. 2026-10-01. */
-    month: date("month", { mode: "string" }).notNull(),
-    amountCents: integer("amount_cents").notNull(),
-    paidAt: timestamp("paid_at", { withTimezone: true }),
-    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [uniqueIndex("dues_user_month_idx").on(t.userId, t.month), index("dues_month_idx").on(t.month)],
 );
 
 /* ───────────── Einstellungen ───────────── */

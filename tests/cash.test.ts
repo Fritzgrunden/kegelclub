@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createCashEntry, deleteCashEntry, getAdvancesOfUser, getCashSummary, listCredits } from "@/server/services/cash";
 import { createPenalty, getOpenPenaltySummary, listPenalties, setPenaltyPaid } from "@/server/services/penalties";
-import { getDb } from "@/server/db/client";
-import { dues } from "@/server/db/schema";
 import { createTestUser, truncateAll } from "./helpers";
 
 beforeEach(truncateAll);
@@ -32,19 +30,19 @@ const penalty = (userId: string, amountCents: number, date: string) => ({
 });
 
 describe("Kasse", () => {
-  it("Kassenstand = bezahlte Strafen + bezahlte Beiträge + Einnahmen − Ausgaben aus der Kasse", async () => {
+  it("Kassenstand = bezahlte Strafen (inkl. Monatsbeiträge) + Einnahmen − Ausgaben aus der Kasse", async () => {
     const { kassenwart, fritz } = await setup();
     const paid = await createPenalty(kassenwart, penalty(fritz.id, 300, "2026-10-01"));
     await createPenalty(kassenwart, penalty(fritz.id, 900, "2026-10-02")); // offen – zählt nicht
     await setPenaltyPaid(kassenwart, paid, true);
-    await getDb().insert(dues).values({ userId: fritz.id, month: "2026-10-01", amountCents: 2000, paidAt: new Date() });
+    const beitrag = await createPenalty(kassenwart, penalty(fritz.id, 2000, "2026-10-01"));
+    await setPenaltyPaid(kassenwart, beitrag, true);
     await createCashEntry(kassenwart, entry("EINNAHME", 1000));
     await createCashEntry(kassenwart, entry("AUSGABE", 500));
 
     expect(await getCashSummary(fritz)).toMatchObject({
       balanceCents: 300 + 2000 + 1000 - 500,
-      penaltiesCents: 300,
-      duesCents: 2000,
+      penaltiesCents: 300 + 2000,
       incomeCents: 1000,
       expenseCents: 500,
       advancedCents: 0,

@@ -3,17 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  CalendarDays, CircleDot, CircleUser, Coins, Ellipsis, Gavel, House, PartyPopper, Settings, Trophy, Users, Wallet,
+  CalendarDays, CircleDot, CircleUser, Ellipsis, Gavel, House, PartyPopper, Settings, Trophy, Users, Wallet,
 } from "lucide-react";
 import { cn } from "@/components/ui/cn";
 import type { IconName } from "./nav-items";
 
-const ICONS = { House, CircleDot, CalendarDays, Ellipsis, PartyPopper, Users, Trophy, Gavel, Wallet, Coins, CircleUser, Settings };
+const ICONS = { House, CircleDot, CalendarDays, Ellipsis, PartyPopper, Users, Trophy, Gavel, Wallet, CircleUser, Settings };
 
 /** Unterseiten, die in der mobilen Tab-Leiste zu einem Reiter gehören. */
 const TAB_ALIASES: Record<string, string[]> = {
   "/kegelabende": ["/kegelabende", "/termine"],
-  "/strafen": ["/strafen", "/beitraege"],
+  "/strafen": ["/strafen"],
   "/mehr": ["/mehr", "/kalender", "/events", "/mitglieder", "/profil", "/verwaltung"],
 };
 

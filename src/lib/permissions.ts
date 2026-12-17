@@ -13,9 +13,6 @@ export const PERMISSIONS = [
   "penalties:view-all",
   "penalties:manage",
   "penalty-catalog:manage",
-  "dues:view-own",
-  "dues:view-all",
-  "dues:manage",
   "cash:view",
   "cash:manage",
   "members:manage",
@@ -36,7 +33,7 @@ export const ADMIN_ROLE = "ADMIN";
 /** Diese Rechte behält die Admin-Rolle immer, damit sich niemand aus der Verwaltung aussperrt. */
 export const LOCKED_ADMIN_PERMISSIONS: readonly Permission[] = ["members:manage", "roles:assign", "roles:manage"];
 
-export const PERMISSION_GROUPS = ["Allgemein", "Strafen", "Beiträge", "Kasse", "Verwaltung"] as const;
+export const PERMISSION_GROUPS = ["Allgemein", "Strafen", "Kasse", "Verwaltung"] as const;
 
 export const PERMISSION_INFO: Record<Permission, { label: string; group: (typeof PERMISSION_GROUPS)[number] }> = {
   "profile:edit-own": { label: "Eigenes Profil bearbeiten", group: "Allgemein" },
@@ -48,9 +45,6 @@ export const PERMISSION_INFO: Record<Permission, { label: string; group: (typeof
   "penalties:view-all": { label: "Strafen aller Mitglieder sehen", group: "Strafen" },
   "penalties:manage": { label: "Strafen vergeben und kassieren", group: "Strafen" },
   "penalty-catalog:manage": { label: "Strafkatalog pflegen", group: "Strafen" },
-  "dues:view-own": { label: "Eigene Beiträge sehen", group: "Beiträge" },
-  "dues:view-all": { label: "Beiträge aller Mitglieder sehen", group: "Beiträge" },
-  "dues:manage": { label: "Beiträge festlegen und kassieren", group: "Beiträge" },
   "cash:view": { label: "Kassenstand und Kassenbuch sehen", group: "Kasse" },
   "cash:manage": { label: "Einnahmen und Ausgaben eintragen", group: "Kasse" },
   "members:manage": { label: "Mitglieder freischalten und bearbeiten", group: "Verwaltung" },

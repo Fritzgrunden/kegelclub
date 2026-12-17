@@ -86,8 +86,7 @@ export function CashView({
           <ChevronDown size={18} className="shrink-0 text-kreide-dim transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <ul className="border-t border-eiche/50 px-4 pb-2">
-          <Row label="Bezahlte Strafen" cents={summary.penaltiesCents} sign="+" />
-          <Row label="Bezahlte Beiträge" cents={summary.duesCents} sign="+" />
+          <Row label="Bezahlte Strafen & Beiträge" cents={summary.penaltiesCents} sign="+" />
           <Row label="Sonstige Einnahmen" cents={summary.incomeCents} sign="+" />
           <Row label="Ausgaben aus der Kasse" cents={summary.expenseCents} sign="−" />
         </ul>

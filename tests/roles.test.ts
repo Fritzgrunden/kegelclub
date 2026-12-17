@@ -44,11 +44,11 @@ describe("Eigene Rollen", () => {
   it("Rechte einer Rolle ändern wirkt sofort für alle Inhaber", async () => {
     const admin = await createTestUser({ roles: ["ADMIN"] });
     const kassenwart = await createTestUser({ roles: ["KASSENWART"] });
-    expect(await loadPermissions(kassenwart.id)).toContain("dues:manage");
+    expect(await loadPermissions(kassenwart.id)).toContain("penalty-catalog:manage");
     await saveRole(admin, "KASSENWART", { name: "Kassierer", permissions: ["penalties:manage"] });
     const perms = await loadPermissions(kassenwart.id);
     expect(perms).toContain("penalties:manage");
-    expect(perms).not.toContain("dues:manage");
+    expect(perms).not.toContain("penalty-catalog:manage");
   });
 
   it("Admin-Rolle behält immer die Verwaltungsrechte", async () => {

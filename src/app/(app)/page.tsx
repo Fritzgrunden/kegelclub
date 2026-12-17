@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Cake, ChevronRight, Gavel, PiggyBank, Plus, Receipt, Trophy, UserPlus, Wallet, type LucideIcon } from "lucide-react";
+import { Cake, ChevronRight, Gavel, PiggyBank, Plus, Receipt, Trophy, UserPlus, type LucideIcon } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
 import { formatEuro, displayName } from "@/lib/format";
 import { formatYmd, nextBirthday, toYmd, addDaysYmd } from "@/lib/dates";
@@ -16,7 +16,6 @@ import {
 import { getEveningsAttended } from "@/server/services/stats";
 import { getCashSummary } from "@/server/services/cash";
 import { getOpenPenaltySummary } from "@/server/services/penalties";
-import { getOpenDuesSummary } from "@/server/services/dues";
 import { countPendingRegistrations, listMembers } from "@/server/services/users";
 import { NextEveningBoard } from "@/components/events/next-evening-board";
 import { EventCard } from "@/components/events/event-card";
@@ -51,15 +50,13 @@ export default async function DashboardPage() {
   const canCash = hasPermission(user, "cash:manage");
   const year = new Date().getFullYear();
 
-  const showDues = hasPermission(user, "dues:view-own");
   const showCash = hasPermission(user, "cash:view");
-  const [nextEvening, upcomingEvents, penalties, pending, members, dues, cash, attended] = await Promise.all([
+  const [nextEvening, upcomingEvents, penalties, pending, members, cash, attended] = await Promise.all([
     getNextEvent("KEGELABEND"),
     listEvents({ kind: "EVENT", from: upcomingThreshold(), limit: 3, includeCancelled: false }),
     getOpenPenaltySummary(user.id),
     isAdmin ? countPendingRegistrations() : Promise.resolve(0),
     listMembers(),
-    showDues ? getOpenDuesSummary(user.id) : Promise.resolve({ count: 0, totalCents: 0 }),
     showCash ? getCashSummary(user) : Promise.resolve(null),
     getEveningsAttended(user.id, year),
   ]);
@@ -145,12 +142,6 @@ export default async function DashboardPage() {
           <QuickLink href="/strafen" Icon={Gavel} title="Deine Strafen" alert={penalties.count > 0}>
             {penalties.count === 0 ? "Keine offenen Strafen – vorbildlich!" : `${penalties.count} offen · ${formatEuro(penalties.totalCents)}`}
           </QuickLink>
-
-          {dues.count > 0 && (
-            <QuickLink href="/beitraege" Icon={Wallet} title="Deine Beiträge" alert>
-              {dues.count === 1 ? "1 Monat" : `${dues.count} Monate`} offen · {formatEuro(dues.totalCents)}
-            </QuickLink>
-          )}
 
           {cash && (
             <QuickLink href="/strafen?ansicht=kasse" Icon={PiggyBank} title="Kasse">
