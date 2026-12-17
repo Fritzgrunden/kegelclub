@@ -1,9 +1,11 @@
 import Link from "@/components/ui/link";
 import type { Metadata } from "next";
 import { ChevronRight, ShieldCheck } from "lucide-react";
-import { hasPermission, MEMBER_ROLE } from "@/lib/permissions";
+import { ADMIN_ROLE, hasPermission, MEMBER_ROLE } from "@/lib/permissions";
 import { USER_STATUS_LABELS } from "@/lib/format";
-import { requirePermission } from "@/server/auth/session";
+import { requireClub, requirePermission } from "@/server/auth/session";
+import { InviteLink } from "@/components/clubs/invite-link";
+import { Alert } from "@/components/ui/alert";
 import { listMembers } from "@/server/services/users";
 import { getSettings } from "@/server/services/settings";
 import { rejectRegistrationAction, setMemberStatusAction, updateSettingsAction } from "@/server/actions/admin";
@@ -19,15 +21,31 @@ import { LinkButton } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Verwaltung" };
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ neu?: string }> }) {
   const user = await requirePermission("members:manage");
-  const [members, settings] = await Promise.all([listMembers(user.clubId, { includeAll: true }), getSettings(user.clubId)]);
+  const [club, members, settings, sp] = await Promise.all([
+    requireClub(),
+    listMembers(user.clubId, { includeAll: true }),
+    getSettings(user.clubId),
+    searchParams,
+  ]);
   const pending = members.filter((m) => m.status === "AUSSTEHEND");
   const others = members.filter((m) => m.status !== "AUSSTEHEND");
+  const admins = members.filter((m) => (m.status === "AKTIV" || m.status === "PASSIV") && m.roles.some((r) => r.key === ADMIN_ROLE));
 
   return (
     <>
       <PageHeader title="Verwaltung" />
+      {sp.neu && (
+        <Alert tone="success" className="mb-5">
+          Willkommen, euer Club ist angelegt! Als Nächstes: Einladungslink an die Mitglieder schicken und den Strafkatalog unter Kasse → Strafarten & Beträge anpassen.
+        </Alert>
+      )}
+      {admins.length === 1 && !sp.neu && (
+        <Alert tone="info" className="mb-5">
+          {admins[0].id === user.id ? "Du bist" : `${admins[0].displayName} ist`} die einzige Admin-Person. Ernenne am besten eine zweite, damit der Club nicht ausgesperrt ist, falls jemand das Passwort vergisst.
+        </Alert>
+      )}
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-5">
           {pending.length > 0 && (
@@ -53,6 +71,10 @@ export default async function AdminPage() {
             </Card>
           )}
 
+          <Card>
+            <CardTitle>Mitglieder einladen</CardTitle>
+            <InviteLink path={`/${club.slug}/registrieren?einladung=${club.inviteCode}`} clubName={club.name} />
+          </Card>
           <Card>
             <CardTitle>Mitglieder & Rollen</CardTitle>
             <ul className="flex flex-col">

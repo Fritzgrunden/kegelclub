@@ -27,7 +27,17 @@ const REGISTER_LIMIT = { attempts: 5, windowMs: 60 * 60 * 1000 };
  * Neue Konten starten mit Status AUSSTEHEND und müssen von einem Admin freigeschaltet werden.
  * So kann sich niemand Fremdes Zugang zu den Vereinsdaten verschaffen.
  */
-export async function registerUser(clubId: string, raw: unknown, clientKey = "unknown") {
+/** Prüft den Code aus dem Einladungslink. Ohne gültigen Link keine Registrierung. */
+export async function isValidInviteCode(clubId: string, code: string | null | undefined) {
+  if (!code) return false;
+  const club = await db.query.clubs.findFirst({ where: and(eq(clubs.id, clubId), eq(clubs.inviteCode, code)), columns: { id: true } });
+  return Boolean(club);
+}
+
+export async function registerUser(clubId: string, inviteCode: string | null | undefined, raw: unknown, clientKey = "unknown") {
+  if (!(await isValidInviteCode(clubId, inviteCode))) {
+    throw new AppError("Dieser Einladungslink ist ungültig oder abgelaufen. Bitte frag im Club nach dem aktuellen Link.", "FORBIDDEN");
+  }
   const parsed = registerSchema.safeParse(raw);
   if (!parsed.success) throw new AppError("Bitte die markierten Felder prüfen.", "VALIDATION", zodFieldErrors(parsed.error));
   const input = parsed.data;

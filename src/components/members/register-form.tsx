@@ -11,7 +11,7 @@ import { registerAction } from "@/server/actions/auth";
  * Registrierung. Nach dem Absenden ersetzt eine Bestätigung das Formular – sonst sähe man am Handy
  * nur ein leeres Formular (die Erfolgsmeldung stand oben außer Sicht) und registriert sich womöglich doppelt.
  */
-export function RegisterForm() {
+export function RegisterForm({ inviteCode }: { inviteCode: string }) {
   const [done, setDone] = useState(false);
   const onSuccess = useCallback(() => {
     setDone(true);
@@ -33,6 +33,7 @@ export function RegisterForm() {
 
   return (
     <ActionForm action={registerAction} onSuccess={onSuccess} className="flex flex-col gap-4">
+      <input type="hidden" name="einladung" value={inviteCode} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Vorname" name="firstName">
           <Input name="firstName" autoComplete="given-name" required />

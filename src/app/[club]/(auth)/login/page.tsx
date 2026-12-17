@@ -28,10 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </ActionForm>
       <div className="mt-6 flex flex-col gap-3 text-center text-sm">
         <Link href="/passwort-vergessen" className="py-1 text-kreide-dim underline-offset-4 hover:underline">Passwort vergessen?</Link>
-        <p className="text-kreide-dim">
-          Noch kein Konto?{" "}
-          <Link href="/registrieren" className="font-semibold text-messing-hell underline-offset-4 hover:underline">Jetzt registrieren</Link>
-        </p>
+        <p className="text-kreide-dim">Noch kein Konto? Lass dir den Einladungslink von einem Admin deines Clubs schicken.</p>
       </div>
     </>
   );

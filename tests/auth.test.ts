@@ -13,7 +13,7 @@ import {
 } from "@/server/services/auth";
 import { hashToken } from "@/server/auth/crypto";
 import { setUserStatus } from "@/server/services/users";
-import { createTestUser, defaultClubId, truncateAll } from "./helpers";
+import { createTestUser, defaultClubId, inviteCodeOf, truncateAll } from "./helpers";
 import { DEFAULT_CLUB_SLUG } from "@/lib/club-routes";
 
 const validRegistration = {
@@ -26,15 +26,17 @@ const validRegistration = {
 };
 
 let club: { id: string; slug: string };
+let invite = "";
 
 beforeEach(async () => {
   await truncateAll();
   club = { id: await defaultClubId(), slug: DEFAULT_CLUB_SLUG };
+  invite = await inviteCodeOf(club.id);
 });
 
 describe("Registrierung", () => {
   it("legt ein ausstehendes Konto mit gehashtem Passwort an", async () => {
-    const user = await registerUser(club.id, validRegistration);
+    const user = await registerUser(club.id, invite, validRegistration);
     expect(user.status).toBe("AUSSTEHEND");
     const row = await getDb().query.users.findFirst({ where: eq(users.id, user.id) });
     expect(row!.email).toBe("neu@demo.test");
@@ -43,12 +45,12 @@ describe("Registrierung", () => {
   });
 
   it("lehnt doppelte E-Mail-Adressen ab", async () => {
-    await registerUser(club.id, validRegistration);
-    await expect(registerUser(club.id, validRegistration)).rejects.toThrow(/bereits/);
+    await registerUser(club.id, invite, validRegistration);
+    await expect(registerUser(club.id, invite, validRegistration)).rejects.toThrow(/bereits/);
   });
 
   it("validiert Eingaben (zu kurzes Passwort)", async () => {
-    await expect(registerUser(club.id, { ...validRegistration, password: "kurz" })).rejects.toMatchObject({
+    await expect(registerUser(club.id, invite, { ...validRegistration, password: "kurz" })).rejects.toMatchObject({
       fieldErrors: { password: expect.stringContaining("10 Zeichen") },
     });
   });
@@ -56,7 +58,7 @@ describe("Registrierung", () => {
 
 describe("Login", () => {
   it("erlaubt Login erst nach Freischaltung", async () => {
-    const user = await registerUser(club.id, validRegistration);
+    const user = await registerUser(club.id, invite, validRegistration);
     await expect(authenticate(club.id, "neu@demo.test", "SicheresPasswort1")).rejects.toThrow(/Freischaltung/);
 
     const admin = await createTestUser({ roles: ["ADMIN"] });

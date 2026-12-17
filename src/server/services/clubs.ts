@@ -1,11 +1,17 @@
 import "server-only";
 import { cache } from "react";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/server/db";
-import { clubs, roles, type Club } from "@/server/db/schema";
+import { clubs, foundingCodes, newSecretCode, penaltyTypes, profiles, roles, userRoles, users, type Club } from "@/server/db/schema";
 import { AppError } from "@/lib/errors";
 import { isValidClubSlug } from "@/lib/club-routes";
 import { ADMIN_ROLE, MEMBER_ROLE, type Permission } from "@/lib/permissions";
+import { assertCan } from "@/server/auth/guard";
+import { registerSchema, zodFieldErrors } from "@/lib/validation";
+import { hashPassword } from "@/server/auth/crypto";
+import { consumeRateLimit } from "@/server/auth/rate-limit";
+import type { Actor } from "@/server/auth/types";
+import { createSession } from "./auth";
 
 export const getClubBySlug = cache(async (slug: string): Promise<Club | null> => {
   const club = await db.query.clubs.findFirst({ where: eq(clubs.slug, slug) });
@@ -42,19 +48,123 @@ export const DEFAULT_ROLES: { key: string; name: string; description: string; pe
   },
 ];
 
-/** Legt einen Club samt Standardrollen an. Gibt die ID zurück. */
-export async function createClub(input: { slug: string; name: string }): Promise<string> {
+/** Strafkatalog, mit dem ein neu gegründeter Club startet. Der Kassenwart passt ihn danach an. */
+export const PENALTY_TEMPLATE: { name: string; amountCents: number; description?: string }[] = [
+  { name: "Monatsbeitrag", amountCents: 1000, description: "Beitrag für einen Monat" },
+  { name: "Pudel", amountCents: 50, description: "Kugel in der Rinne" },
+  { name: "Zu spät gekommen", amountCents: 200 },
+  { name: "Unentschuldigt gefehlt", amountCents: 500, description: "Keine Absage bis zum Vortag" },
+  { name: "Handy auf der Bahn", amountCents: 100 },
+  { name: "Kugel fallen gelassen", amountCents: 50 },
+  { name: "Falsche Bahn", amountCents: 100, description: "Auf die Nachbarbahn geworfen" },
+];
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function validateClub(input: { slug: string; name: string }) {
   const slug = input.slug.trim().toLowerCase();
   const name = input.name.trim();
   if (!isValidClubSlug(slug)) {
-    throw new AppError("Bitte einen gültigen Link-Namen wählen (3–40 Zeichen: a–z, 0–9, Bindestrich).", "VALIDATION", { slug: "Ungültiger Link-Name." });
+    throw new AppError("Bitte einen gültigen Link-Namen wählen (3–40 Zeichen: a–z, 0–9, Bindestrich).", "VALIDATION", { slug: "Nur a–z, 0–9 und Bindestrich, 3–40 Zeichen." });
   }
   if (!name || name.length > 80) throw new AppError("Bitte einen Vereinsnamen angeben.", "VALIDATION", { name: "Bitte angeben." });
-  if (await getClubBySlug(slug)) throw new AppError("Diesen Link gibt es schon.", "CONFLICT", { slug: "Bereits vergeben." });
+  return { slug, name };
+}
 
-  return db.transaction(async (tx) => {
-    const [club] = await tx.insert(clubs).values({ slug, name }).returning({ id: clubs.id });
-    await tx.insert(roles).values(DEFAULT_ROLES.map((r, i) => ({ ...r, clubId: club.id, sortOrder: i })));
-    return club.id;
+async function insertClub(tx: Tx, input: { slug: string; name: string }, withCatalog: boolean) {
+  const [club] = await tx.insert(clubs).values(input).returning({ id: clubs.id });
+  await tx.insert(roles).values(DEFAULT_ROLES.map((r, i) => ({ ...r, clubId: club.id, sortOrder: i })));
+  if (withCatalog) {
+    await tx.insert(penaltyTypes).values(PENALTY_TEMPLATE.map((t, i) => ({ ...t, clubId: club.id, sortOrder: i })));
+  }
+  return club.id;
+}
+
+/** Legt einen Club samt Standardrollen an (Demo-Daten, Tests). Gibt die ID zurück. */
+export async function createClub(input: { slug: string; name: string }, opts: { withCatalog?: boolean } = {}): Promise<string> {
+  const club = validateClub(input);
+  if (await getClubBySlug(club.slug)) throw new AppError("Diesen Link gibt es schon.", "CONFLICT", { slug: "Bereits vergeben." });
+  return db.transaction((tx) => insertClub(tx, club, opts.withCatalog ?? false));
+}
+
+/* ───────────── Gründen ───────────── */
+
+const FOUND_LIMIT = { attempts: 5, windowMs: 60 * 60 * 1000 };
+
+/** Erzeugt einen Gründungslink-Code (für das Skript von Fritz). */
+export async function createFoundingCode(note?: string) {
+  const code = newSecretCode();
+  await db.insert(foundingCodes).values({ code, note: note?.trim() || null });
+  return code;
+}
+
+/** Gültig = vorhanden, noch nicht benutzt, nicht widerrufen. */
+export async function isFoundingCodeUsable(code: string | null | undefined) {
+  if (!code) return false;
+  const row = await db.query.foundingCodes.findFirst({
+    where: and(eq(foundingCodes.code, code), isNull(foundingCodes.usedAt), isNull(foundingCodes.revokedAt)),
+    columns: { code: true },
   });
+  return Boolean(row);
+}
+
+/**
+ * Gründet einen Club über einen Gründungslink: Club, Rollen, Strafkatalog-Vorlage und die erste
+ * Admin-Person (sofort freigeschaltet). Der Code ist danach verbraucht. Gibt eine Sitzung zurück.
+ */
+export async function foundClub(code: string, raw: Record<string, unknown>, clientKey = "unknown") {
+  if (!(await consumeRateLimit(`found:${clientKey}`, FOUND_LIMIT.attempts, FOUND_LIMIT.windowMs))) {
+    throw new AppError("Zu viele Versuche. Bitte später erneut versuchen.", "RATE_LIMIT");
+  }
+  if (!(await isFoundingCodeUsable(code))) {
+    throw new AppError("Dieser Gründungslink ist ungültig oder wurde schon benutzt.", "FORBIDDEN");
+  }
+  let clubInput: { slug: string; name: string } | null = null;
+  const errors: Record<string, string> = {};
+  try {
+    clubInput = validateClub({ slug: String(raw.clubSlug ?? ""), name: String(raw.clubName ?? "") });
+  } catch (e) {
+    if (!(e instanceof AppError)) throw e;
+    for (const [k, v] of Object.entries(e.fieldErrors ?? {})) errors[k === "slug" ? "clubSlug" : "clubName"] = v;
+  }
+  const person = registerSchema.safeParse(raw);
+  if (!person.success) Object.assign(errors, zodFieldErrors(person.error));
+  if (!clubInput || !person.success) throw new AppError("Bitte die markierten Felder prüfen.", "VALIDATION", errors);
+
+  if (await getClubBySlug(clubInput.slug)) {
+    throw new AppError("Diesen Link gibt es schon.", "CONFLICT", { clubSlug: "Bereits vergeben – bitte einen anderen wählen." });
+  }
+  const p = person.data;
+  const passwordHash = await hashPassword(p.password);
+  const input = clubInput;
+
+  const { clubId, userId } = await db.transaction(async (tx) => {
+    // Code im selben Schritt verbrauchen – zweimal gleichzeitig absenden gründet nur einen Club.
+    const used = await tx
+      .update(foundingCodes)
+      .set({ usedAt: new Date() })
+      .where(and(eq(foundingCodes.code, code), isNull(foundingCodes.usedAt), isNull(foundingCodes.revokedAt)))
+      .returning({ code: foundingCodes.code });
+    if (used.length === 0) throw new AppError("Dieser Gründungslink ist ungültig oder wurde schon benutzt.", "FORBIDDEN");
+
+    const clubId = await insertClub(tx, input, true);
+    await tx.update(foundingCodes).set({ clubId }).where(eq(foundingCodes.code, code));
+    const [user] = await tx.insert(users).values({ clubId, email: p.email, passwordHash, status: "AKTIV" }).returning({ id: users.id });
+    await tx.insert(profiles).values({ userId: user.id, firstName: p.firstName, lastName: p.lastName, nickname: p.nickname, birthday: p.birthday, phone: p.phone });
+    await tx.insert(userRoles).values([MEMBER_ROLE, "KASSENWART", ADMIN_ROLE].map((role) => ({ userId: user.id, clubId, role })));
+    return { clubId, userId: user.id };
+  });
+
+  const session = await createSession(userId);
+  return { clubId, slug: input.slug, ...session };
+}
+
+/* ───────────── Einladungslink ───────────── */
+
+/** Neuer Einladungscode – der bisherige Link funktioniert danach nicht mehr. */
+export async function regenerateInviteCode(actor: Actor) {
+  assertCan(actor, "members:manage");
+  const code = newSecretCode();
+  await db.update(clubs).set({ inviteCode: code }).where(eq(clubs.id, actor.clubId));
+  return code;
 }

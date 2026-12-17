@@ -7,6 +7,7 @@ import { rejectRegistration, setUserRoles, setUserStatus } from "@/server/servic
 import { deleteRole, saveRole } from "@/server/services/roles";
 import { updateSettings } from "@/server/services/settings";
 import { createAdminResetLink } from "@/server/services/auth";
+import { regenerateInviteCode } from "@/server/services/clubs";
 import { getRequestOrigin, requireActor } from "@/server/auth/session";
 import { optStr, runAction, str } from "./utils";
 
@@ -80,5 +81,13 @@ export async function deleteRoleAction(fd: FormData): Promise<ActionResult> {
     const actor = await requireActor();
     await deleteRole(actor, str(fd, "key"));
     revalidatePath("/", "layout");
+  });
+}
+
+export async function regenerateInviteAction(): Promise<ActionResult> {
+  return runAction(async () => {
+    await regenerateInviteCode(await requireActor());
+    revalidatePath("/", "layout");
+    return "Neuer Einladungslink erstellt. Der alte funktioniert nicht mehr.";
   });
 }

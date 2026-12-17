@@ -19,6 +19,12 @@ export async function defaultClubId() {
   return club.id;
 }
 
+/** Aktueller Code des Einladungslinks eines Clubs. */
+export async function inviteCodeOf(clubId: string) {
+  const club = await getDb().query.clubs.findFirst({ where: eq(clubs.id, clubId) });
+  return club!.inviteCode;
+}
+
 /** Weiterer Club mit Standardrollen, z. B. um die Trennung zwischen Clubs zu prüfen. */
 export async function createTestClub(name = "Anderer Club") {
   counter++;

@@ -19,7 +19,7 @@ Stand: 17.12.2026 · abgestimmt mit Fritz
 | „KC Kugelschaden“ | Wird **Club Nr. 1**. Alle Daten bleiben, alte Adresse und installierte Handy-Apps leiten automatisch weiter. |
 | Vorgehen | **In Etappen**, jede einzeln live nutzbar. |
 
-## Etappe 1 – Unterbau für mehrere Clubs
+## Etappe 1 – Unterbau für mehrere Clubs ✔ (live seit 17.12.2026)
 
 Ziel: Technisch können mehrere Clubs existieren. Für „KC Kugelschaden“ ändert sich nur die Adresse.
 
@@ -38,7 +38,9 @@ Ziel: Technisch können mehrere Clubs existieren. Für „KC Kugelschaden“ än
   `/` und alle alten Pfade leiten auf `/kc-kugelschaden/…` weiter, also funktionieren auch
   installierte Handy-Apps und Lesezeichen weiter.
 
-## Etappe 2 – Club gründen und Mitglieder einladen
+## Etappe 2 – Club gründen und Mitglieder einladen ✔
+
+Gründungslink erzeugen: `npm run club:gruendungslink:prod -- "für Hans"` (einmal nutzbar).
 
 - **Gründungsseite** `/gruenden?code=…`: Clubname, Wunsch-Link, Name, E-Mail und Passwort der
   ersten Admin-Person. Sie funktioniert nur mit gültigem Gründungslink von Fritz.

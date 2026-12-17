@@ -62,7 +62,27 @@ export const clubs = pgTable("clubs", {
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
   status: clubStatusEnum("status").notNull().default("AKTIV"),
+  /** Geheimer Teil des Einladungslinks; neu erzeugen macht alte Links ungültig. */
+  inviteCode: text("invite_code")
+    .notNull()
+    .unique()
+    .$defaultFn(() => newSecretCode()),
   createdAt: createdAt(),
+});
+
+/** Zufälliger, nicht erratbarer Code für Einladungs- und Gründungslinks. */
+export function newSecretCode() {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+}
+
+/** Gründungslinks von Fritz: jeder Code gründet genau einen Club. */
+export const foundingCodes = pgTable("founding_codes", {
+  code: text("code").primaryKey(),
+  note: text("note"),
+  createdAt: createdAt(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  clubId: uuid("club_id").references(() => clubs.id, { onDelete: "set null" }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
 });
 
 /** Zugehörigkeit zu einem Club; wird der Club gelöscht, verschwinden seine Daten mit. */

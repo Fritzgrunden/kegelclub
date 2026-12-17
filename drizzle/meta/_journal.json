@@ -78,6 +78,13 @@
       "when": 1797511022144,
       "tag": "0010_clubs",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797512304955,
+      "tag": "0011_founding_invites",
+      "breakpoints": true
     }
   ]
 }

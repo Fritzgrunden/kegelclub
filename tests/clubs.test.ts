@@ -36,7 +36,7 @@ import { getMember, listMembers, setUserRoles, setUserStatus, updateEmail, updat
 import { deleteRole, listRoles, loadPermissions, saveRole } from "@/server/services/roles";
 import { getSettings, updateSettings } from "@/server/services/settings";
 import { getAttendance, getEveningsAttended } from "@/server/services/stats";
-import { createTestClub, createTestUser, defaultClubId, TEST_PASSWORD, truncateAll } from "./helpers";
+import { createTestClub, createTestUser, defaultClubId, inviteCodeOf, TEST_PASSWORD, truncateAll } from "./helpers";
 
 /*
  * Club-Trennung: Alles, was Club A tut oder sieht, darf Club B weder zeigen noch verändern.
@@ -127,8 +127,10 @@ describe("Konten und Anmeldung", () => {
   it("Registrierung landet im Club der Seite; gleiche E-Mail im anderen Club ist kein Konflikt", async () => {
     const { a, b, memberA } = await twoClubs();
     const reg = { email: memberA.email, password: "SicheresPasswort1", firstName: "Neu", lastName: "Mitglied" };
-    await expect(registerUser(a, reg)).rejects.toMatchObject({ code: "CONFLICT" });
-    await registerUser(b, reg);
+    await expect(registerUser(a, await inviteCodeOf(a), reg)).rejects.toMatchObject({ code: "CONFLICT" });
+    // Code von Club A gilt nicht für Club B
+    await expect(registerUser(b, await inviteCodeOf(a), reg)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await registerUser(b, await inviteCodeOf(b), reg);
     expect(await countPendingRegistrations(b)).toBe(1);
     expect(await countPendingRegistrations(a)).toBe(0);
   });

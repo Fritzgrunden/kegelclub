@@ -8,6 +8,7 @@ import { authenticate, deleteSession, registerUser, requestPasswordReset, resetP
 import { notifyNewRegistration } from "@/server/services/notifications";
 import { clearSessionCookie, clubPath, getClientKey, getSessionToken, requireClub, setSessionCookie } from "@/server/auth/session";
 import { withClub } from "@/lib/club-routes";
+import { foundClub } from "@/server/services/clubs";
 import { optStr, runAction, str } from "./utils";
 
 /** Nur Ziele im eigenen Club zulassen ("/strafen" oder "/<club>/strafen"), sonst die Startseite des Clubs. */
@@ -37,6 +38,7 @@ export async function registerAction(_prev: ActionResult | null, fd: FormData): 
     const club = await requireClub();
     const user = await registerUser(
       club.id,
+      str(fd, "einladung"),
       {
         email: str(fd, "email"),
         password: str(fd, "password"),
@@ -78,4 +80,31 @@ export async function logoutAction() {
   if (token) await deleteSession(token);
   await clearSessionCookie(club.id);
   redirect(await clubPath("/login"));
+}
+
+/** Club über einen Gründungslink anlegen; die Gründerin/der Gründer ist danach direkt angemeldet. */
+export async function foundClubAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  let target: string | null = null;
+  const result = await runAction(async () => {
+    if (str(fd, "password") !== str(fd, "passwordConfirm")) {
+      throw new AppError("Die Passwörter stimmen nicht überein.", "VALIDATION", { passwordConfirm: "Stimmt nicht mit dem Passwort überein." });
+    }
+    const founded = await foundClub(
+      str(fd, "code"),
+      {
+        clubName: str(fd, "clubName"),
+        clubSlug: str(fd, "clubSlug"),
+        email: str(fd, "email"),
+        password: str(fd, "password"),
+        firstName: str(fd, "firstName"),
+        lastName: str(fd, "lastName"),
+        nickname: optStr(fd, "nickname"),
+      },
+      await getClientKey(),
+    );
+    await setSessionCookie(founded.clubId, founded.token, founded.expiresAt);
+    target = withClub(founded.slug, "/verwaltung?neu=1");
+  });
+  if (target) redirect(target);
+  return result;
 }
