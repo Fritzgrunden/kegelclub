@@ -5,7 +5,7 @@ import { DEFAULT_CLUB_SLUG } from "@/lib/club-routes";
 
 const logoUrl = (id: string) => `/api/logo/${id}`;
 
-/** Name unter dem Handy-Symbol: ganze Wörter bis ca. 14 Zeichen („KC Gut Holz Köln“ → „KC Gut Holz“). */
+/** Name unter dem Handy-Symbol: ganze Wörter bis ca. 14 Zeichen („KC Gut Holz Köln“ → „KC Gut Holz“); sonst kürzt das Handy selbst. */
 export function shortName(name: string, max = 14) {
   if (name.length <= max) return name;
   let out = "";
@@ -14,7 +14,11 @@ export function shortName(name: string, max = 14) {
     if (next.length > max) break;
     out = next;
   }
-  return out || name.slice(0, max);
+  if (out.length >= 6) return out;
+  // Kürzel wie „KC“ allein sagt nichts: lieber den Rest des Namens („KC Kugelschaden“ → „Kugelschaden“).
+  const rest = name.split(/\s+/).slice(1).join(" ");
+  if (rest && rest.length <= max) return rest;
+  return name;
 }
 
 /** Web-App-Manifest pro Club: eigener Name, eigenes Symbol, Start direkt im Club. */

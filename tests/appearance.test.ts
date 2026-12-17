@@ -70,3 +70,14 @@ describe("Logo", () => {
     expect((await getDb().select().from(clubs).where(eq(clubs.id, admin.clubId)))[0].logo).toBeNull();
   });
 });
+
+describe("Name der Handy-App", () => {
+  it("kürzt sinnvoll", async () => {
+    const { shortName } = await import("@/server/services/manifest");
+    expect(shortName("Kegelclub")).toBe("Kegelclub");
+    expect(shortName("KC Gut Holz Köln")).toBe("KC Gut Holz");
+    expect(shortName("KC Kugelschaden")).toBe("Kugelschaden");
+    expect(shortName("Kegelfreunde Musterstadt")).toBe("Kegelfreunde");
+    expect(shortName("Supercalifragilistisch")).toBe("Supercalifragilistisch");
+  });
+});
