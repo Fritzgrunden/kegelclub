@@ -1,15 +1,13 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import { requireUser } from "@/server/auth/session";
-import { getSettings } from "@/server/services/settings";
+import { requireClub, requireUser } from "@/server/auth/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const user = await requireUser();
-  const { clubName } = await getSettings(user.clubId);
+  const [user, club] = await Promise.all([requireUser(), requireClub()]);
   return (
-    <AppShell user={user} clubName={clubName}>
+    <AppShell user={user} club={club}>
       {children}
     </AppShell>
   );

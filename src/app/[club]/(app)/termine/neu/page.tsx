@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requirePermission } from "@/server/auth/session";
+import { requireClub, requirePermission } from "@/server/auth/session";
 import { getSettings } from "@/server/services/settings";
 import { EventForm } from "@/components/events/event-form";
 import { PageHeader } from "@/components/ui/page-header";
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Neuer Termin" };
 export default async function NewEventPage({ searchParams }: { searchParams: Promise<{ art?: string }> }) {
   const user = await requirePermission("events:manage");
   const { art } = await searchParams;
-  const kind = art === "EVENT" ? "EVENT" : "KEGELABEND";
+  const kind = art === "EVENT" && (await requireClub()).eventsEnabled ? "EVENT" : "KEGELABEND";
   const settings = await getSettings(user.clubId);
   return (
     <>

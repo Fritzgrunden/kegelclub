@@ -5,7 +5,7 @@ import { Cake, ChevronRight, Gavel, PiggyBank, Plus, Receipt, Trophy, UserPlus, 
 import { hasPermission } from "@/lib/permissions";
 import { formatEuro, displayName } from "@/lib/format";
 import { formatYmd, nextBirthday, toYmd, addDaysYmd } from "@/lib/dates";
-import { requireUser } from "@/server/auth/session";
+import { requireClub, requireUser } from "@/server/auth/session";
 import {
   getMyParticipation,
   getNextEvent,
@@ -44,7 +44,9 @@ function QuickLink({ href, Icon, title, alert = false, children }: { href: strin
 }
 
 export default async function DashboardPage() {
-  const user = await requireUser();
+  const [user, club] = await Promise.all([requireUser(), requireClub()]);
+  const events = club.eventsEnabled;
+  const showStats = hasPermission(user, "stats:view");
   const isAdmin = hasPermission(user, "events:manage");
   const isKassenwart = hasPermission(user, "penalties:manage");
   const canCash = hasPermission(user, "cash:manage");
@@ -53,12 +55,12 @@ export default async function DashboardPage() {
   const showCash = hasPermission(user, "cash:view");
   const [nextEvening, upcomingEvents, penalties, pending, members, cash, attended] = await Promise.all([
     getNextEvent(user.clubId, "KEGELABEND"),
-    listEvents(user.clubId, { kind: "EVENT", from: upcomingThreshold(), limit: 3, includeCancelled: false }),
+    events ? listEvents(user.clubId, { kind: "EVENT", from: upcomingThreshold(), limit: 3, includeCancelled: false }) : Promise.resolve([]),
     getOpenPenaltySummary(user.id),
     isAdmin ? countPendingRegistrations(user.clubId) : Promise.resolve(0),
     listMembers(user.clubId),
     showCash ? getCashSummary(user) : Promise.resolve(null),
-    getEveningsAttended(user.clubId, user.id, year),
+    showStats ? getEveningsAttended(user.clubId, user.id, year) : Promise.resolve(0),
   ]);
 
   const eventIds = [nextEvening?.id, ...upcomingEvents.map((e) => e.id)].filter(Boolean) as string[];
@@ -95,7 +97,7 @@ export default async function DashboardPage() {
               <Plus size={20} className="shrink-0" aria-hidden /><span className="truncate">Kegelabend</span>
             </LinkButton>
           )}
-          {isAdmin && (
+          {isAdmin && events && (
             <LinkButton href="/termine/neu?art=EVENT" variant="secondary" className="min-h-16 min-w-0 flex-1 flex-col gap-1 px-1 text-sm">
               <Plus size={20} className="shrink-0" aria-hidden /><span className="truncate">Event</span>
             </LinkButton>
@@ -124,6 +126,7 @@ export default async function DashboardPage() {
             />
           )}
 
+          {events && (
           <Card>
             <CardTitle action={<Link href="/events" className="text-sm text-messing-hell hover:underline">Alle</Link>}>Nächste Events</CardTitle>
             {upcomingEvents.length === 0 ? (
@@ -136,6 +139,7 @@ export default async function DashboardPage() {
               </div>
             )}
           </Card>
+          )}
         </div>
 
         <div className="flex flex-col gap-5">
@@ -149,9 +153,11 @@ export default async function DashboardPage() {
             </QuickLink>
           )}
 
-          <QuickLink href="/statistik?ansicht=anwesenheit" Icon={Trophy} title={`Deine Kegelabende ${year}`}>
-            {attended === 0 ? "Noch keiner – ab auf die Bahn!" : attended === 1 ? "1-mal dabei gewesen" : `${attended}-mal dabei gewesen`}
-          </QuickLink>
+          {showStats && (
+            <QuickLink href="/statistik?ansicht=anwesenheit" Icon={Trophy} title={`Deine Kegelabende ${year}`}>
+              {attended === 0 ? "Noch keiner – ab auf die Bahn!" : attended === 1 ? "1-mal dabei gewesen" : `${attended}-mal dabei gewesen`}
+            </QuickLink>
+          )}
 
           {birthdays.length > 0 && (
             <Card>

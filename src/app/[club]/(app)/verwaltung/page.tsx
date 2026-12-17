@@ -5,6 +5,8 @@ import { ADMIN_ROLE, hasPermission, MEMBER_ROLE } from "@/lib/permissions";
 import { USER_STATUS_LABELS } from "@/lib/format";
 import { requireClub, requirePermission } from "@/server/auth/session";
 import { InviteLink } from "@/components/clubs/invite-link";
+import { LogoUpload } from "@/components/clubs/logo-upload";
+import { AppearanceForm } from "@/components/clubs/appearance-form";
 import { Alert } from "@/components/ui/alert";
 import { listMembers } from "@/server/services/users";
 import { getSettings } from "@/server/services/settings";
@@ -118,6 +120,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <SubmitButton>Einstellungen speichern</SubmitButton>
             </ActionForm>
           </Card>
+          {hasPermission(user, "settings:manage") && (
+            <Card>
+              <CardTitle>Aussehen & Funktionen</CardTitle>
+              <div className="flex flex-col gap-5">
+                <LogoUpload club={{ logo: club.logo, name: club.name }} />
+                <AppearanceForm club={{ accentColor: club.accentColor, cashEnabled: club.cashEnabled, statsEnabled: club.statsEnabled, eventsEnabled: club.eventsEnabled }} />
+              </div>
+            </Card>
+          )}
           {hasPermission(user, "roles:manage") && (
             <LinkButton href="/verwaltung/rollen" variant="secondary" size="lg"><ShieldCheck size={20} aria-hidden /> Rollen & Rechte</LinkButton>
           )}

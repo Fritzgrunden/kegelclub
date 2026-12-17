@@ -2,17 +2,17 @@ import Link from "@/components/ui/link";
 import type { Metadata } from "next";
 import { CalendarDays, ChevronRight, CircleUser, PartyPopper, Settings, Users, LogOut } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
-import { requireUser } from "@/server/auth/session";
+import { requireClub, requireUser } from "@/server/auth/session";
 import { logoutAction } from "@/server/actions/auth";
 import { PageHeader } from "@/components/ui/page-header";
 
 export const metadata: Metadata = { title: "Mehr" };
 
 export default async function MorePage() {
-  const user = await requireUser();
+  const [user, club] = await Promise.all([requireUser(), requireClub()]);
   const links = [
     { href: "/kalender", label: "Kalender", text: "Alle Termine im Monatsüberblick", Icon: CalendarDays },
-    { href: "/events", label: "Events", text: "Kegeltour, Feiern & Ausflüge", Icon: PartyPopper },
+    ...(club.eventsEnabled ? [{ href: "/events", label: "Events", text: "Kegeltour, Feiern & Ausflüge", Icon: PartyPopper }] : []),
     { href: "/mitglieder", label: "Mitglieder", text: "Alle aus dem Club", Icon: Users },
     { href: "/profil", label: "Mein Profil", text: "Daten, Foto, Passwort", Icon: CircleUser },
     ...(hasPermission(user, "members:manage") ? [{ href: "/verwaltung", label: "Verwaltung", text: "Mitglieder, Rollen, Einstellungen", Icon: Settings }] : []),

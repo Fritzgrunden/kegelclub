@@ -2,12 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
+import { AppError } from "@/lib/errors";
 import type { UserStatus } from "@/server/db/schema";
 import { rejectRegistration, setUserRoles, setUserStatus } from "@/server/services/users";
 import { deleteRole, saveRole } from "@/server/services/roles";
 import { updateSettings } from "@/server/services/settings";
 import { createAdminResetLink } from "@/server/services/auth";
-import { regenerateInviteCode } from "@/server/services/clubs";
+import { regenerateInviteCode, removeClubLogo, setClubLogo, updateClubAppearance } from "@/server/services/clubs";
 import { getRequestOrigin, requireActor } from "@/server/auth/session";
 import { optStr, runAction, str } from "./utils";
 
@@ -89,5 +90,36 @@ export async function regenerateInviteAction(): Promise<ActionResult> {
     await regenerateInviteCode(await requireActor());
     revalidatePath("/", "layout");
     return "Neuer Einladungslink erstellt. Der alte funktioniert nicht mehr.";
+  });
+}
+
+export async function updateAppearanceAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    await updateClubAppearance(await requireActor(), {
+      accentColor: str(fd, "accentColor"),
+      cashEnabled: fd.get("cashEnabled") === "on",
+      statsEnabled: fd.get("statsEnabled") === "on",
+      eventsEnabled: fd.get("eventsEnabled") === "on",
+    });
+    revalidatePath("/", "layout");
+    return "Gespeichert.";
+  });
+}
+
+export async function uploadLogoAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const files = ["large", "small", "maskable"].map((k) => fd.get(k));
+    if (!files.every((f): f is File => f instanceof File)) throw new AppError("Bitte ein Bild auswählen.");
+    const [large, small, maskable] = files;
+    await setClubLogo(await requireActor(), { large, small, maskable });
+    revalidatePath("/", "layout");
+    return "Logo gespeichert.";
+  });
+}
+
+export async function removeLogoAction(): Promise<ActionResult> {
+  return runAction(async () => {
+    await removeClubLogo(await requireActor());
+    revalidatePath("/", "layout");
   });
 }

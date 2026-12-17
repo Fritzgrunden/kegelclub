@@ -7,6 +7,7 @@ import {
   date,
   integer,
   boolean,
+  jsonb,
   primaryKey,
   index,
   uniqueIndex,
@@ -67,8 +68,22 @@ export const clubs = pgTable("clubs", {
     .notNull()
     .unique()
     .$defaultFn(() => newSecretCode()),
+  /** Akzentfarbe aus `ACCENT_COLORS` (lib/club-theme). */
+  accentColor: text("accent_color").notNull().default("messing"),
+  /** Logo in drei Größen (Bild-IDs), null = Kegel-Motiv. */
+  logo: jsonb("logo").$type<ClubLogo>(),
+  cashEnabled: boolean("cash_enabled").notNull().default(true),
+  statsEnabled: boolean("stats_enabled").notNull().default(true),
+  eventsEnabled: boolean("events_enabled").notNull().default(true),
   createdAt: createdAt(),
 });
+
+/** Bild-IDs des Club-Logos: groß (App), klein (Handy-Symbol), mit Rand (Android „maskable“, iPhone). */
+export interface ClubLogo {
+  large: string;
+  small: string;
+  maskable: string;
+}
 
 /** Zufälliger, nicht erratbarer Code für Einladungs- und Gründungslinks. */
 export function newSecretCode() {

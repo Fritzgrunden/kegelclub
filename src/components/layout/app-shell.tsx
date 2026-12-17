@@ -1,16 +1,17 @@
 import Link from "@/components/ui/link";
 import type { ReactNode } from "react";
 import { LogOut } from "lucide-react";
-import { hasPermission } from "@/lib/permissions";
 import type { SessionUser } from "@/server/auth/types";
+import type { Club } from "@/server/db/schema";
+import { ClubLogo } from "@/components/clubs/club-logo";
 import { logoutAction } from "@/server/actions/auth";
 import { Avatar } from "@/components/ui/avatar";
-import { PinDiamond } from "@/components/ui/pin-diamond";
-import { NAV_ITEMS } from "./nav-items";
+import { navItemsFor } from "./nav-items";
 import { SidebarLink, TabLink } from "./nav-link";
 
-export function AppShell({ user, clubName, children }: { user: SessionUser; clubName: string; children: ReactNode }) {
-  const items = NAV_ITEMS.filter((i) => !i.permission || [i.permission].flat().some((p) => hasPermission(user, p)));
+export function AppShell({ user, club, children }: { user: SessionUser; club: Club; children: ReactNode }) {
+  const clubName = club.name;
+  const items = navItemsFor(user, club);
   const tabs = items.filter((i) => i.mobileTab);
 
   return (
@@ -18,7 +19,7 @@ export function AppShell({ user, clubName, children }: { user: SessionUser; club
       {/* Desktop-Sidebar */}
       <aside className="holzleiste sticky top-0 hidden h-dvh flex-col border-r border-eiche/70 px-4 py-5 lg:flex">
         <Link href="/" className="mb-7 flex items-center gap-3 px-2">
-          <PinDiamond className="size-10" />
+          <ClubLogo club={club} className="size-10" />
           <span className="font-display text-lg font-bold leading-tight">{clubName}</span>
         </Link>
         <nav aria-label="Hauptnavigation" className="flex flex-1 flex-col gap-1 overflow-y-auto">
@@ -43,7 +44,7 @@ export function AppShell({ user, clubName, children }: { user: SessionUser; club
         {/* Mobile Kopfzeile */}
         <header className="holzleiste sticky top-0 z-20 flex items-center justify-between border-b border-eiche/70 px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] lg:hidden">
           <Link href="/" className="flex min-h-11 min-w-0 items-center gap-2.5">
-            <PinDiamond className="size-8 shrink-0" />
+            <ClubLogo club={club} className="size-8 shrink-0" />
             <span className="truncate font-display text-[17px] font-bold">{clubName}</span>
           </Link>
           <Link href="/profil" aria-label="Mein Profil" className="ml-3 flex min-h-11 shrink-0 items-center">

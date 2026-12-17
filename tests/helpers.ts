@@ -70,6 +70,7 @@ export async function truncateAll() {
   // Weitere Clubs samt Daten entfernen, Club Nr. 1 bleibt (mit seinen Rollen) bestehen.
   await db.delete(clubs).where(ne(clubs.id, clubId));
   await resetRoles(clubId);
+  await db.update(clubs).set({ accentColor: "messing", logo: null, cashEnabled: true, statsEnabled: true, eventsEnabled: true }).where(eq(clubs.id, clubId));
   await db.execute(sql`
     truncate table cash_entries, push_subscriptions, penalties, penalty_types, event_participations, events, event_series, password_reset_tokens, sessions, rate_limits,
       user_roles, profiles, images, users, settings restart identity cascade

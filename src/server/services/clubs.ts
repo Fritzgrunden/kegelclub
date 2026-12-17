@@ -1,8 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/server/db";
-import { clubs, foundingCodes, newSecretCode, penaltyTypes, profiles, roles, userRoles, users, type Club } from "@/server/db/schema";
+import { clubs, foundingCodes, images, newSecretCode, penaltyTypes, profiles, roles, userRoles, users, type Club, type ClubLogo } from "@/server/db/schema";
+import { isAccentColor } from "@/lib/club-theme";
+import { storeImage } from "./images";
 import { AppError } from "@/lib/errors";
 import { isValidClubSlug } from "@/lib/club-routes";
 import { ADMIN_ROLE, MEMBER_ROLE, type Permission } from "@/lib/permissions";
@@ -167,4 +169,51 @@ export async function regenerateInviteCode(actor: Actor) {
   const code = newSecretCode();
   await db.update(clubs).set({ inviteCode: code }).where(eq(clubs.id, actor.clubId));
   return code;
+}
+
+/* ───────────── Aussehen & Funktionen ───────────── */
+
+export interface ClubAppearanceInput {
+  accentColor: string;
+  cashEnabled: boolean;
+  statsEnabled: boolean;
+  eventsEnabled: boolean;
+}
+
+export async function updateClubAppearance(actor: Actor, input: ClubAppearanceInput) {
+  assertCan(actor, "settings:manage");
+  if (!isAccentColor(input.accentColor)) throw new AppError("Bitte eine Farbe aus der Auswahl wählen.", "VALIDATION", { accentColor: "Ungültige Farbe." });
+  await db
+    .update(clubs)
+    .set({ accentColor: input.accentColor, cashEnabled: input.cashEnabled, statsEnabled: input.statsEnabled, eventsEnabled: input.eventsEnabled })
+    .where(eq(clubs.id, actor.clubId));
+}
+
+async function deleteLogoImages(clubId: string, logo: ClubLogo | null) {
+  if (!logo) return;
+  await db.delete(images).where(and(eq(images.clubId, clubId), inArray(images.id, [logo.large, logo.small, logo.maskable])));
+}
+
+/** Neues Logo: drei im Browser vorbereitete Größen (512, 192, 512 mit Rand). */
+export async function setClubLogo(actor: Actor & { id: string }, files: { large: File; small: File; maskable: File }) {
+  assertCan(actor, "settings:manage");
+  const before = await getClubById(actor.clubId);
+  const stored: string[] = [];
+  try {
+    for (const f of [files.large, files.small, files.maskable]) stored.push(await storeImage(f, actor));
+  } catch (e) {
+    // Halb hochgeladene Logos nicht liegen lassen
+    if (stored.length) await db.delete(images).where(inArray(images.id, stored));
+    throw e;
+  }
+  const logo: ClubLogo = { large: stored[0], small: stored[1], maskable: stored[2] };
+  await db.update(clubs).set({ logo }).where(eq(clubs.id, actor.clubId));
+  await deleteLogoImages(actor.clubId, before?.logo ?? null);
+}
+
+export async function removeClubLogo(actor: Actor) {
+  assertCan(actor, "settings:manage");
+  const before = await getClubById(actor.clubId);
+  await db.update(clubs).set({ logo: null }).where(eq(clubs.id, actor.clubId));
+  await deleteLogoImages(actor.clubId, before?.logo ?? null);
 }

@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn";
 
 const variants = {
-  primary: "bg-messing text-bahn font-semibold hover:bg-messing-hell shadow-[0_2px_0_#8f6a24]",
+  primary: "bg-messing text-bahn font-semibold hover:bg-messing-hell shadow-[0_2px_0_var(--color-messing-dunkel)]",
   secondary: "bg-theke-2 text-kreide border border-eiche hover:border-messing/60",
   ghost: "text-kreide-dim hover:text-kreide hover:bg-theke-2",
   danger: "bg-absage text-white font-semibold hover:brightness-110",

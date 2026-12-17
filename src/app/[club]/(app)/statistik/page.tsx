@@ -1,7 +1,7 @@
 import Link from "@/components/ui/link";
 import type { Metadata } from "next";
 import { hasPermission } from "@/lib/permissions";
-import { requireUser } from "@/server/auth/session";
+import { requirePermission } from "@/server/auth/session";
 import { getAttendance, type AttendanceRow } from "@/server/services/stats";
 import { getPenaltyStats } from "@/server/services/penalties";
 import { PenaltyStatsView } from "@/components/penalties/penalty-stats";
@@ -46,7 +46,7 @@ function AttendanceView({ evenings, members, userId }: { evenings: number; membe
 }
 
 export default async function StatsPage({ searchParams }: { searchParams: Promise<{ jahr?: string; ansicht?: string }> }) {
-  const user = await requireUser();
+  const user = await requirePermission("stats:view");
   const sp = await searchParams;
   const currentYear = new Date().getFullYear();
   const all = sp.jahr === "alle";

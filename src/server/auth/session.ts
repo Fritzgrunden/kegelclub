@@ -1,4 +1,5 @@
 import "server-only";
+import { withFeatures, type ClubFeatures } from "@/lib/club-theme";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -65,12 +66,13 @@ export async function getSessionToken(clubId: string) {
 }
 
 /** Angemeldeter Benutzer eines bestimmten Clubs – Konten anderer Clubs zählen nicht. */
-export async function getUserForClub(club: Pick<Club, "id" | "status">): Promise<SessionUser | null> {
+/** Angemeldete Person im Club – ohne die Rechte von Funktionen, die der Club ausgeschaltet hat. */
+export async function getUserForClub(club: Pick<Club, "id" | "status"> & ClubFeatures): Promise<SessionUser | null> {
   if (club.status !== "AKTIV") return null;
   const token = await getSessionToken(club.id);
   if (!token) return null;
   const user = await getUserBySessionToken(token);
-  return user && user.clubId === club.id ? user : null;
+  return user && user.clubId === club.id ? withFeatures(user, club) : null;
 }
 
 /** Aktueller Benutzer im Club der Adresse (pro Request gecacht). */

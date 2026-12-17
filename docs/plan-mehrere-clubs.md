@@ -53,7 +53,7 @@ Gründungslink erzeugen: `npm run club:gruendungslink:prod -- "für Hans"` (einm
 - Die freie Registrierung ohne Link entfällt.
 - Hinweis in der Verwaltung, wenn ein Club nur eine Admin-Person hat.
 
-## Etappe 3 – Clubs passen die App an
+## Etappe 3 – Clubs passen die App an ✔
 
 - **Logo** hochladen (verkleinert gespeichert). Es erscheint in der App und als **App-Symbol auf dem Handy**.
 - **Akzentfarbe** aus einer Auswahl gut lesbarer Farben (ersetzt das Messing-Gelb).
