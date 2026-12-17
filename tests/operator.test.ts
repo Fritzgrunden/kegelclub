@@ -26,29 +26,30 @@ import { createTestClub, createTestUser, defaultClubId, TEST_PASSWORD, truncateA
 beforeEach(truncateAll);
 
 async function operator(): Promise<OperatorActor> {
-  const s = await completeOperatorSetup(await createOperatorSetupToken("betreiber"), "BetreiberPasswort1");
+  const s = await completeOperatorSetup(await createOperatorSetupToken("betreiber@demo.test"), "BetreiberPasswort1");
   return { operatorId: (await getOperatorBySessionToken(s.token))!.id };
 }
 
 describe("Betreiber-Zugang", () => {
   it("einrichten per Link, danach anmelden; Link nur einmal nutzbar", async () => {
-    const token = await createOperatorSetupToken("Betreiber");
+    await expect(createOperatorSetupToken("betreiber")).rejects.toThrow(/E-Mail/);
+    const token = await createOperatorSetupToken("Betreiber@Demo.test");
     await expect(completeOperatorSetup(token, "kurz")).rejects.toMatchObject({ code: "VALIDATION" });
     const session = await completeOperatorSetup(token, "BetreiberPasswort1");
-    expect((await getOperatorBySessionToken(session.token))?.username).toBe("betreiber");
+    expect((await getOperatorBySessionToken(session.token))?.username).toBe("betreiber@demo.test");
     await expect(completeOperatorSetup(token, "NochEinPasswort1")).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-    await expect(authenticateOperator("betreiber", "falschfalsch1")).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    const login = await authenticateOperator("betreiber", "BetreiberPasswort1");
+    await expect(authenticateOperator("betreiber@demo.test", "falschfalsch1")).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    const login = await authenticateOperator("betreiber@demo.test", "BetreiberPasswort1");
     expect(await getOperatorBySessionToken(login.token)).toBeTruthy();
   });
 
   it("neuer Link setzt das Passwort zurück und beendet alte Sitzungen", async () => {
-    const first = await completeOperatorSetup(await createOperatorSetupToken("betreiber"), "BetreiberPasswort1");
-    await completeOperatorSetup(await createOperatorSetupToken("betreiber"), "NeuesPasswort123");
+    const first = await completeOperatorSetup(await createOperatorSetupToken("betreiber@demo.test"), "BetreiberPasswort1");
+    await completeOperatorSetup(await createOperatorSetupToken("betreiber@demo.test"), "NeuesPasswort123");
     expect(await getOperatorBySessionToken(first.token)).toBeNull();
-    await expect(authenticateOperator("betreiber", "BetreiberPasswort1")).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    await authenticateOperator("betreiber", "NeuesPasswort123");
+    await expect(authenticateOperator("betreiber@demo.test", "BetreiberPasswort1")).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await authenticateOperator("betreiber@demo.test", "NeuesPasswort123");
   });
 
   it("ein Club-Konto ist kein Betreiber-Zugang", async () => {

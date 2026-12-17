@@ -17,7 +17,7 @@ import {
 import { AppError, NotFoundError } from "@/lib/errors";
 import { displayName } from "@/lib/format";
 import { ADMIN_ROLE } from "@/lib/permissions";
-import { passwordSchema } from "@/lib/validation";
+import { emailSchema, passwordSchema } from "@/lib/validation";
 import { generateToken, getDummyHash, hashPassword, hashToken, verifyPassword } from "@/server/auth/crypto";
 import { consumeRateLimit, resetRateLimit } from "@/server/auth/rate-limit";
 import { ADMIN_RESET_TOKEN_TTL_MS, createResetToken, resetUrl } from "./auth";
@@ -40,7 +40,7 @@ const LOGIN_LIMIT = { attempts: 5, windowMs: 15 * 60 * 1000 };
 /** Einrichtungslink für ein (neues) Betreiber-Konto; setzt auch ein vergessenes Passwort zurück. */
 export async function createOperatorSetupToken(rawUsername: string) {
   const username = rawUsername.trim().toLowerCase();
-  if (!/^[a-z0-9._-]{3,40}$/.test(username)) throw new AppError("Ungültiger Anmeldename.");
+  if (!emailSchema.safeParse(username).success) throw new AppError("Bitte eine gültige E-Mail-Adresse angeben.");
   const token = generateToken();
   const values = { setupTokenHash: hashToken(token), setupExpiresAt: new Date(Date.now() + SETUP_TTL_MS) };
   await db.insert(operators).values({ username, ...values }).onConflictDoUpdate({ target: operators.username, set: values });
@@ -78,7 +78,7 @@ export async function authenticateOperator(rawUsername: string, password: string
   }
   const op = await db.query.operators.findFirst({ where: eq(operators.username, username) });
   const valid = await verifyPassword(password, op?.passwordHash ?? (await getDummyHash()));
-  if (!op?.passwordHash || !valid) throw new AppError("Anmeldename oder Passwort ist falsch.", "UNAUTHORIZED");
+  if (!op?.passwordHash || !valid) throw new AppError("E-Mail oder Passwort ist falsch.", "UNAUTHORIZED");
   await resetRateLimit(key);
   return createOperatorSession(op.id);
 }

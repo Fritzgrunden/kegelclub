@@ -406,7 +406,7 @@ export type Club = typeof clubs.$inferSelect;
 
 export const operators = pgTable("operators", {
   id: uuid("id").primaryKey().defaultRandom(),
-  /** Anmeldename, z. B. „betreiber“. */
+  /** Anmeldename: die E-Mail-Adresse, klein geschrieben. */
   username: text("username").notNull().unique(),
   /** Leer, bis das Passwort über den Einrichtungslink gesetzt wurde. */
   passwordHash: text("password_hash"),

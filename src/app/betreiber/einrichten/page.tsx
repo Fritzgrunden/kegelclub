@@ -17,7 +17,7 @@ export default async function OperatorSetupPage({ searchParams }: { searchParams
       {op ? (
         <>
           <p className="mb-5 mt-1 text-sm text-kreide-dim">
-            Lege das Passwort für den Anmeldenamen <strong className="text-kreide">{op.username}</strong> fest.
+            Lege das Passwort für <strong className="text-kreide">{op.username}</strong> fest.
           </p>
           <ActionForm action={operatorSetupAction} className="flex flex-col gap-4">
             <input type="hidden" name="token" value={token} />

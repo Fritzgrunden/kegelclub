@@ -14,8 +14,8 @@ export default async function OperatorLoginPage() {
     <Card>
       <h1 className="mb-5 text-2xl font-bold">Anmelden</h1>
       <ActionForm action={operatorLoginAction} className="flex flex-col gap-4">
-        <Field label="Anmeldename" name="username">
-          <Input name="username" autoComplete="username" autoCapitalize="none" required />
+        <Field label="E-Mail" name="username">
+          <Input name="username" type="email" autoComplete="username" inputMode="email" autoCapitalize="none" required />
         </Field>
         <Field label="Passwort" name="password">
           <Input name="password" type="password" autoComplete="current-password" required />
